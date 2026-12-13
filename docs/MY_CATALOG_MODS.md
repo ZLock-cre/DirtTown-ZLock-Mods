@@ -274,8 +274,13 @@ The game's own log, `%APPDATA%\Dirt Town\dirttown.log`, has `spawn:`, `save:`, `
 
 Dirt Town 0.2.0 loads machine mods itself, in its own format (**format 2**). Many mods on Nexus Mods are made this
 way now. You can tell one by its **`official\` folder**. My loader needs no changes for them: it copies them to
-where the game reads them. The Liebherr R 9350 was installed this way on 2026-12-12: it loaded, was ordered, dug,
-saved and loaded back with the site.
+where the game reads them. Installed this way on 2026-12-12, and each one loaded, was ordered, worked, saved and
+loaded back with the site:
+
+- the **Liebherr R 9350** (tracked mining excavator, by Mezzgo), which comes with an `official\` folder;
+- the **Dee CAT Graders**: 140M, 160M and 16M style motor graders (wheels, articulated frame, moving blade, grade
+  screen, walk surface), which come as bare folders. See
+  [A mod without an official folder](#a-mod-without-an-official-folder-like-the-dee-cat-graders).
 
 ### Which kind to use
 
@@ -340,6 +345,60 @@ What the loader does at start:
 - never touches a folder of the same name that it didn't make (one you copied by hand);
 - loads **nothing else** from that mod folder (no catalog rows, no file overrides). Put those in a second mod.
 
+### A mod without an official folder (like the Dee CAT Graders)
+
+Some mods are made only for the game, with no loader in mind. Their zip holds the game's mod folders as they are,
+one per machine, each with its own `mod.toml` that says `format = 2`:
+
+```
+DeeCatGraders download\
+  grader140m\   mod.toml  motorgrader_140m.toml  .mesh  .walk.toml  _rig.toml  .jpg  .luau  .wav
+  grader160m\   ...
+  grader16m\    ...
+  Installation Instructions.txt
+```
+
+Their instructions say to paste the folders into `%APPDATA%\Dirt Town\<your account number>\mods\`. That works,
+but the loader then doesn't know about them. To keep all your mods in `Dirt Town\mods\`, managed by the loader,
+**wrap them**: make one mod folder with a short outer `mod.toml`, and put the folders under `official\`. One mod can
+carry several machines:
+
+```
+Dirt Town\mods\
+  DeeCatGraders\
+    mod.toml                  <- the wrapper: see below
+    README.txt                <- the mod's own instructions, for you (the loader ignores it)
+    official\
+      grader140m\             <- each folder exactly as it came, untouched
+      grader160m\
+      grader16m\
+```
+
+```toml
+name = "Dee CAT Graders"
+version = "4"
+author = "dee"
+description = "140M, 160M and 16M style motor graders (game format 2, from Nexus Mods)."
+```
+
+How to tell which kind you have: if a folder's own `mod.toml` starts with `format = 2` and has `[[item]]` rows, it
+is a game mod and goes under `official\`. If the zip already has `mods\<name>\mod.toml` plus `official\` (like the
+Liebherr), put that `<name>` folder in `Dirt Town\mods\` as it is.
+
+- Check each one first: `python tools\dt_check.py "...\official\grader16m"` (and the others).
+- Some mods ship two versions, for example "Public" and "Staging2". Use the one for the game's **public** branch
+  (build 5c25db8fe242). A machine with `[[road_drive]]`, `[winch]`, `[deck]` or `[[passenger_seat]]` rows needs the
+  staging2 build.
+- Don't paste the same folders into `%APPDATA%` as well: the loader never overwrites a folder it didn't make, so a
+  hand-pasted copy would win and stop getting updates. Delete it first.
+- To update: replace the folders under `official\`. To remove: delete `DeeCatGraders\`, and the loader takes the
+  copies out of `%APPDATA%` at the next start.
+
+In the logs, a wrapped mod gives one `mod DeeCatGraders: its machines in the game's own format -> ...` line for
+each folder, and the game gives `mod: loaded 'grader16m' 456 ...`, `station: lists mod item 'motorgrader_16m' as a
+vehicle` and, on delivery, `walk surface: mod grader16m's motorgrader_16m.walk.toml, 11 hulls on 8 bodies`. The
+station and the saves use the **item** id (`motorgrader_16m`), not the folder name (`grader16m`).
+
 ### Checking it worked
 
 In `Dirt Town\mods\modloader.log`:
@@ -370,6 +429,8 @@ does not ship it)`. That is harmless: the machine is still delivered.
 | a `mod:` line in `dirttown.log` saying a file or row is refused | the mod itself has a mistake; the line names it (`dt_check.py` finds most of them before you start) |
 | not in the Vehicles tab, and no `mod:` line | the mod has no `official\` folder, or no outer `mod.toml` |
 | a save won't load the machine after you took the mod out | put the mod back. Take the machine off the site before removing a mod |
+| `grains: N collider boxes for 1024 solver slots, the last M are not colliders: ...` in `dirttown.log` | the game's own limit, not a mod fault: the site's machines have more collision boxes than the game checks against loose dirt grains, and the machines named after "not colliders" don't touch loose grains. Every machine adds boxes (`valley.3` had 1405 before the graders, 1465 after). If a machine stops pushing loose dirt, take unused machines off the site, or use a site with fewer |
+| `lift clear: <machine> 3.2 m, a box ... under the ground` on load | the game lifting a machine out of the ground before setting it down (seen with the Liebherr after digging around itself). Harmless unless it jumps or falls each time |
 
 ### Limits of the game's format
 
