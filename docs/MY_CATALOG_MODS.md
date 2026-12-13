@@ -287,6 +287,17 @@ loaded back with the site:
 - the **627F Scraper** (twin-engine open-bowl scraper, by hedge, item id `scraper_627f`, added 2026-12-13), also a
   bare folder: installed the same way as `mods\Scraper627F\official\scraper_627f\`. Its own keys: K / I bowl,
   L / J apron, O / U ejector, N / M push-pull bail, `/` grade hold, 1 to 4 speed range (see its `README.txt`).
+- the **Grave Digger 38 Rear Steer** (monster truck, by Cooper Mods, item id `gd_rearsteer`, added 2026-12-13), a bare
+  folder made for a newer game build: its `[[road_drive]]` table does not exist in public 0.2.0 (the game would refuse
+  it), so the copy in `mods\GraveDigger\official\gd_rearsteer\` is ported: `[[road_drive]]` became a `[[wheel_drive]]`
+  (rimpull 48000 = 1100 N m x 3.6 x 10 / 0.82 m, top_speed 36), the engine got `power = 650000`, and the front axle
+  got its own steering body (`front_frame`, joint `front_pivot`, `[[steer]] front_steering` on `steer.value`, axis
+  pointing down so A still turns left), like its rear axle. The rig's `axle_f` follows that body (frame 2). Its
+  `[wheels]` keys `longitudinal_friction`, `lateral_friction` and `slide_shear` are commented out: the public game
+  refused the mod for them (dt_check does not know the `[wheels]` keys, the game's log does). Without the side
+  friction of 0.5 the tyres gripped fully sideways and it tipped over, so `friction` is 0.6, the suspension a little
+  firmer (1.5 Hz, damping 0.75) and the front steers at 40 deg/s. The
+  download itself is untouched. Keys: W / S drive, A / D steer, L / K rear steer, Space brake.
 
 ### Which kind to use
 
