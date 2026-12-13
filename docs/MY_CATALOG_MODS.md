@@ -1,0 +1,386 @@
+# Adding your own machines and tools (my loader)
+
+This is how to add a machine or an excavator tool of your own to Dirt Town with **my loader** (the
+`version.dll` built from this repo, branch `my-loader`). It is the same way the five cat-pack mods are added:
+D11, CAT_D9L, CAT D5K2, cat_745c and CAT_395.
+
+What you get for each one: it is listed in **F10** under "From mods", it spawns, drives and works like the game's
+machine of its type, it is saved and loaded with the site, and (for tools) it is on the **R** wheel of its machine.
+
+**Game version:** only Dirt Town 0.2.0 build `5c25db8fe242`. On any other build the loader leaves the game alone
+and says so in its log (see [Checking it worked](#checking-it-worked)).
+
+**Two kinds of machine mod.** Sections 1 to 7 are about **catalog mods** (`[[catalog]]` rows that borrow one of the
+game's machine types). The other kind is a mod in **the game's own format**, with an `official\` folder, like the
+Liebherr R 9350 from Nexus Mods: see [section 8](#8-mods-in-the-games-own-format-like-the-liebherr-r-9350). Both
+kinds work side by side.
+
+---
+
+## 1. How it works, in one paragraph
+
+Every machine you add is **one of the game's own machine types** (its *class*: a dozer, an excavator, a hauler...)
+with **its own settings file** (its *spec*: the `.toml` with its power, size, model, paint and so on). The game
+already knows how to drive a dozer; your mod tells it "this is a dozer, and here are its numbers and its model".
+So you can make any new dozer, excavator, truck... but not a new *kind* of machine the game has no code for.
+
+---
+
+## 2. The folder
+
+A mod is one folder in `Dirt Town\mods\`:
+
+```
+Dirt Town\
+  dirttown.exe
+  version.dll                     <- my loader
+  mods\
+    My_Dozer\                     <- your mod (any folder name)
+      mod.toml                    <- what the mod adds (section 3)
+      machines\
+        dozer_my_dozer.toml       <- the spec (section 4)
+        my_dozer.mesh             <- the 3D model
+        my_dozer_rig.toml         <- how the model's parts move
+        my_dozer.walk.toml        <- (optional) the surface you stand on
+      ui\
+        machines\
+          dozer_my_dozer.jpg      <- (optional) picture, named after the row
+      README.txt                  <- (optional) for you, like a docs\ folder: not given to the game
+```
+
+**Every file under the mod folder stands in for a game file at the same path.** `mods\My_Dozer\machines\my_dozer.mesh`
+is what the game gets when it asks for `machines/my_dozer.mesh`. Two rules follow from that:
+
+- **Use names nobody else uses.** All mods share one set of paths. If two mods both have `machines/body.mesh`, only
+  one wins, and the log says `CONFLICT`. Start every file name with your machine's name.
+- **Never give a file a game file's name** (`machines/dozer.toml`, `machines/excavator.mesh`...) unless you mean to
+  change the game's own machine for everyone.
+
+Names are not case sensitive (`CAT_D9L.mesh` and `cat_d9l.mesh` are the same file).
+
+---
+
+## 3. mod.toml
+
+```toml
+name = "My_Dozer"
+version = "0.1.0"
+author = "you"
+description = "A dozer of my own."
+needs = ["machines/dozer_my_dozer.toml", "machines/my_dozer.mesh", "machines/my_dozer_rig.toml"]
+
+[[catalog]]
+name = "dozer_my_dozer"
+display = "My Dozer"
+class = "dozer"
+kind = "my_dozer"
+type = "machine"
+```
+
+Top part:
+
+| key | what it does |
+|---|---|
+| `name` | the mod's name in the log. Defaults to the folder name. |
+| `version`, `author`, `description` | for you; shown in the log. |
+| `needs` | files that must be in the folder. If one is missing the whole mod is skipped, with `kit mod <name>: skipped, missing ...` in the log. Optional but it saves confusion. |
+| `enabled = false` | turns the mod off without deleting it. |
+| `loader`, `game` | written by the cat-pack mods; my loader does not need them. |
+
+One `[[catalog]]` block per machine or tool:
+
+| key | what it does |
+|---|---|
+| `name` | the row's id. The game saves it, the F10 menu orders it, the R wheel lists it. **a-z, 0-9 and `_` only, starting with a letter, 48 characters at most**, not a game class name (`dozer`, `breaker`...), and not used by another mod. **Don't change it later**: saved sites know the machine by this name. |
+| `display` | the name shown in F10 and on the R wheel. Any text. Defaults to `name`. |
+| `class` | which of the game's types it is: see the tables below. |
+| `kind` | the second half of the spec file's name (section 4). Defaults to `name`. |
+| `type` | `"machine"` (the default) or `"attachment"`. |
+| `price`, `tagline`, `voice` | written by the cat-pack mods; my loader does not use them yet. |
+
+**Machine classes** (`type = "machine"`):
+
+| class | the game's machine it works like |
+|---|---|
+| `dozer` | crawler dozer (D11, D9L, D5K2) |
+| `excavator` | tracked excavator with a quick coupler (CAT 395) |
+| `hauler` | articulated dump truck (745C) |
+| `truck` | road truck |
+| `hooklift` | hook-lift truck |
+| `medium_loader` | wheel loader (medium) |
+| `large_loader` | wheel loader (large) |
+| `compactor` | roller |
+| `feeder` | feeder |
+| `bandvagn` | tracked carrier |
+| `dirtbike` | dirt bike |
+| `snowmobile` | snowmobile |
+
+**Tool classes** (`type = "attachment"`). Only excavator tools so far:
+
+| class | the game's tool it works like |
+|---|---|
+| `planing_bucket` | wide grading bucket (the CAT 395's buckets use this) |
+| `rock_bucket` | rock bucket |
+| `breaker` | hydraulic hammer (the CAT 395's H180 and H215) |
+| `rock_claw` | rock claw |
+
+---
+
+## 4. The spec file
+
+The loader looks for the spec in this order:
+
+1. `machines/<name>.toml`, the row's own name, or
+2. `machines/<class>_<kind>.toml`.
+
+For the example above both are the same file, `machines/dozer_my_dozer.toml`. The cat-pack mods use the second
+form: the 745C's row is `cat_745c` and its spec is `machines/hauler_cat_745c.toml`. If neither file is there, the
+row is left out (`has no spec file` in the log).
+
+**Start from the game's own spec** for that class and change it. Copy it out of the game with
+[`tools/dt_files.py`](../tools/dt_files.py) (see [GAME_FILES.md](GAME_FILES.md)):
+
+```
+python tools\dt_files.py get machines/dozer.toml
+```
+
+or start from one of the cat-pack mods (the D11's `dozer_rmc_d11.toml` is a good dozer to copy).
+
+The parts of a spec you will touch most (a dozer's names; other classes are similar):
+
+```toml
+[paint]                         # colours, 0..1 red, green, blue, per paint area of the model
+hood = [0.88, 0.62, 0.1]        # (the D9L's; the names are the model's paint areas)
+
+[drive]
+power = 960000                  # the red D11's
+...
+
+[mesh]
+file = "my_dozer.mesh"          # the model, a path from the game's machines/ folder
+rig = "my_dozer_rig.toml"       # how its parts move
+offset = [0.0, -1.15, 0.0]
+```
+
+A `[paint]` name the model has no paint area for colours nothing; the game's log says so
+(`has no paint area ..., so its [paint] key colours nothing`).
+
+`file` and `rig` are paths from the game's `machines/` folder, so a plain name finds the file in your mod's
+`machines\`. The cat-pack mods also write `"../../mods/<mod>/machines/<file>"`; both work.
+
+**A tool's spec** is the game's tool spec for that class with your model:
+
+```toml
+[mesh]
+file = "my_bucket.mesh"
+
+[bucket]
+name = "my_bucket"
+width = 3.0
+mass = 1700.0
+...
+```
+
+Copy `machines/planing_bucket.toml` (or `breaker.toml`, `rock_bucket.toml`, `rock_claw.toml`) from the game, or
+one of the CAT_395's `planing_bucket_cat395_*.toml` / `breaker_cat395_*.toml`.
+
+### Model files
+
+- `.mesh` is the game's DIGM model format; `_rig.toml` names its moving parts. The easy way to a new machine is
+  to **reuse a model you already have** under a new file name and change the spec (paint, power, arm angles), the
+  way the red D11 was made.
+- `.walk.toml` (the surface you stand on and dirt rests on) starts with `mesh_hash = "..."`, the FNV-1a 64 hash
+  of the whole `.mesh` file. Change the mesh and the hash must be redone, or the game ignores it. **Note:** my
+  loader does not load walk surfaces for catalog machines yet (the cat-pack loader didn't either), so you cannot
+  stand on them for now.
+- Write the `.toml` files with Windows line endings (CRLF), the way the game's own are.
+
+---
+
+## 5. Tools and the R wheel
+
+- A tool row appears under **F10 → Attachments**. Spawn it near your excavator and pick it up with the quick
+  coupler, or use the R wheel.
+- **Which machines a tool fits:** a tool is checked as its class (a `planing_bucket` fits excavators). If the
+  tool's mod also has machines, **its tools fit only that mod's machines**: the CAT_395's buckets fit the CAT_395,
+  not the game's excavator. The game's own tools still fit your excavator.
+- **The R wheel lists only tools you own** (that's the game's rule). When you press **R** sitting in a catalog
+  machine you own, the loader makes all of **that mod's** tools yours on that site, so they are all on the wheel.
+  Picking one brings it out of the depot and fits it.
+
+---
+
+## 6. Install and test
+
+1. Put the folder in `Dirt Town\mods\`. Close the game first.
+2. Start the game and open a **test site**, not your main save. (`tools\my_install.ps1` backs up your saves to
+   `Downloads\cat pack\backups` each time it installs the loader; copy your saves yourself before testing a
+   new mod.)
+3. **F10** → Machines (or Attachments) → "From mods" → your row → Bring to me.
+4. Drive it, save, go back to the main menu, load the site again, and check it is still there.
+5. After changing a spec, **restart the game**: the game keeps a spec once it has read it.
+
+### Checking it worked
+
+Open `Dirt Town\mods\modloader.log`. Search for `mycat`. A working machine looks like this:
+
+```
+mycat: My_Dozer: catalog machine dozer_my_dozer (class dozer, "My Dozer")    <- the row was read
+kit: My_Dozer: dozer_my_dozer made spawnable on every map (ship.toml)
+mycat: catalog on, resolve on, 11 of 11 spec loaders, saves on, tools on: 12 catalog row(s) added
+mycat: catalog row 40: dozer_my_dozer "My Dozer" (dozer, mod My_Dozer)       <- it is in F10
+mycat: resolve dozer_my_dozer -> dozer                                       <- spawned as a dozer
+mycat: spec dozer_my_dozer (class dozer, cache ...)                          <- with its own spec
+override machines/dozer_my_dozer.toml -> ...\mods\My_Dozer\machines\dozer_my_dozer.toml (ok)
+```
+
+A tool adds `catalog attachment`, `attachment <name> reads <its spec>`, `tool spec ...`, `tool ... built as
+<class>` and `<tool> on <machine>: fits`.
+
+The game's own log, `%APPDATA%\Dirt Town\dirttown.log`, has `spawn:`, `save:`, `switch:` and `equip:` lines.
+
+### When it doesn't work
+
+| in `modloader.log` | what to do |
+|---|---|
+| no `mycat` line for your mod at all | `mod.toml` was not read: look for `kit mod <folder>: mod.toml not read` and the line it names. |
+| `skipped, missing ...` | a file in `needs` is not in the folder (check the path and spelling). |
+| `catalog row name "..." must be a-z 0-9 _` | rename the row: small letters, digits and `_`, starting with a letter. |
+| `has class "...", which is no machine class of the game` | use a class from the machine table. |
+| `an excavator tool (planing_bucket, rock_bucket, breaker, rock_claw) is needed` | a tool's class must be one of those four. |
+| `type "...": only machines and attachments are supported` | `type` must be `"machine"` or `"attachment"`. |
+| `has a stock class's name` | the row's `name` can't be `dozer`, `breaker`...: give it a name of its own. |
+| `is <other mod>'s already` | two mods use the same row `name`. |
+| `has no spec file (... or ... in the mod)` | the spec is not at either path in section 4. |
+| `CONFLICT, <file> also comes from <mod>` | two mods have a file with the same path: rename yours. |
+| `override ... (FAILED, the game's copy is used)` | the file is there but could not be read. |
+| `game ... is not 5c25db8fe242` | the game updated: the loader needs its addresses redone for the new build. |
+| `the game's code is not what was expected (...)` | same: a different game build. Nothing was changed. |
+| in game: "Left out, its mod is not loaded" | the save has a machine whose mod is gone or whose row `name` changed. Put the mod back (the save keeps the record for the next save). |
+
+---
+
+## 7. Limits right now
+
+- Only game build `5c25db8fe242`.
+- Tools: excavator tools only (no wheel-loader buckets, forks or trailers yet).
+- No walk surface on catalog machines.
+- `price`, `tagline` and `voice` are not used.
+- Multiplayer has not been tested.
+
+---
+
+## 8. Mods in the game's own format (like the Liebherr R 9350)
+
+Dirt Town 0.2.0 loads machine mods itself, in its own format (**format 2**). Many mods on Nexus Mods are made this
+way now. You can tell one by its **`official\` folder**. My loader needs no changes for them: it copies them to
+where the game reads them. The Liebherr R 9350 was installed this way on 2026-12-12: it loaded, was ordered, dug,
+saved and loaded back with the site.
+
+### Which kind to use
+
+| | catalog mod (sections 1-7) | game's own format (this section) |
+|---|---|---|
+| what a machine is | one of the game's 12 machine types with its own numbers | built from parts: `[[body]]` boxes, `[[joint]]` hinges, `[[ram]]`s, `[[track_pair]]`, `[[engine]]`, `[[control]]`... |
+| tools / R wheel | yes (excavator tools) | no: one fixed tool, no attachments |
+| where you get it | F10 → "From mods" | the forward station's **Vehicles** tab (and F10, which lists the station's machines) |
+| behaviour | the game's code for that type | Luau scripts (`step`, `render`, `cab`) |
+| sounds | the game's, for that type | the mod's own `.wav` files |
+| walk surface | not yet | yes, if the mod has a `.walk.toml` |
+| needs my loader | yes | no (the loader only copies it into place) |
+
+So: a **new paint, more power or longer arms** on a machine the game already has → a catalog mod. A **machine
+that is built differently** (a bigger excavator, other tracks, moving cab levers) → the game's format.
+
+### The folder
+
+```
+Dirt Town\mods\
+  liebherr_r9350\                         <- the mod (folder or .zip, any name)
+    mod.toml                              <- outer file: a name = "..." line is enough
+    official\
+      liebherr_r9350\                     <- the game's own mod: files only, no subfolders
+        mod.toml                          <- format = 2, id, name, author, version, [[item]] id / file
+        liebherr_r9350.toml               <- the item file: bodies, joints, rams, tracks, engine, controls...
+        liebherr_r9350.mesh               <- the model (16 MB at most)
+        excavator_r9350_rig.toml          <- the rig
+        liebherr_r9350.jpg                <- the station's picture, named after the item id
+        *.luau                            <- scripts
+        *.wav                             <- sounds
+```
+
+The inner `mod.toml`:
+
+```toml
+format = 2
+id = "liebherr_r9350"
+name = "Liebherr R 9350"
+author = "Mezzgo"
+version = 3                 # a whole number
+
+[[item]]
+id = "liebherr_r9350"
+file = "liebherr_r9350.toml"
+```
+
+### Installing one
+
+1. Close the game.
+2. Put the mod in `Dirt Town\mods\`: the zip as it is, or the unzipped folder (the one holding `mod.toml` and
+   `official\`). Don't put the `official\...` folder itself there.
+3. Optional check: `python tools\dt_check.py "<that mod>\official\<id>"` prints `ok` or what is wrong.
+4. Start the game. Game-format mods are read **only when the game starts**.
+5. Load a site → forward station → **Vehicles** → the machine. It is free (the game gives mod machines no price).
+
+What the loader does at start:
+
+- copies each `official\<id>\` that has a `mod.toml` of the format the game reads into
+  `%APPDATA%\Dirt Town\<your account number>\mods\<id>\`, with a `.modloader` note in it (the game ignores it);
+- updates that copy when the mod changes, and takes it away when you remove or turn off the mod;
+- never touches a folder of the same name that it didn't make (one you copied by hand);
+- loads **nothing else** from that mod folder (no catalog rows, no file overrides). Put those in a second mod.
+
+### Checking it worked
+
+In `Dirt Town\mods\modloader.log`:
+
+```
+game: it has its own mods, format 2 (1 mods folder): mods with an official folder of that format go there
+mod liebherr_r9350: its machines in the game's own format -> C:/Users/.../Dirt Town/850019675/mods/liebherr_r9350
+mod liebherr_r9350: the game loads its machines itself; the loader's version of it is not loaded
+```
+
+In the game's log, `%APPDATA%\Dirt Town\dirttown.log`:
+
+```
+mod: loaded 'liebherr_r9350' 3 from ...\mods\liebherr_r9350     <- the game took it
+station: lists mod item 'liebherr_r9350' as a vehicle             <- it is in the Vehicles tab
+spawn: delivered_liebherr_r9350 at (...)                          <- ordered and put down
+save: loaded at tick ..., 35 of 35 record(s) ...                  <- it came back with the save
+```
+
+When you order it with F10 "Bring to me", `modloader.log` also says `kit: <id> could not be made yours (the game
+does not ship it)`. That is harmless: the machine is still delivered.
+
+| what you see | what to do |
+|---|---|
+| `official\<id> is written for the game's mod format 1, this game reads 2: not copied` | the mod is for an older game version: get the mod's newer version |
+| `the game's mods folder is not there yet ...` | start the game once more (the game makes that folder on its first start) |
+| `(some files FAILED to copy)` | the game was running, or a file is open somewhere: close it and start again |
+| a `mod:` line in `dirttown.log` saying a file or row is refused | the mod itself has a mistake; the line names it (`dt_check.py` finds most of them before you start) |
+| not in the Vehicles tab, and no `mod:` line | the mod has no `official\` folder, or no outer `mod.toml` |
+| a save won't load the machine after you took the mod out | put the mod back. Take the machine off the site before removing a mod |
+
+### Limits of the game's format
+
+- No attachments: one fixed bucket or blade, no R wheel.
+- One seat, one engine, one pump, one drive, one track pair (a machine needs a seat to be at the station).
+- At most 33 bodies and 32 joints, every joint with limits (the Liebherr's turret turns 175° each way, not round).
+- A body can weigh at most 100 t, and tracks are at most 2 m wide (from the Liebherr's notes).
+- Model 16 MB at most. A big model costs frames: the Liebherr costs about 1-2.5 ms a tick, but the game held 60 fps.
+- No prices and no textures; mods are read only at game start.
+- Multiplayer: every player needs the same mods (the game compares them file by file).
+
+To **make** one yourself, the full reference is [OFFICIAL_MODS.md](OFFICIAL_MODS.md) and
+[MAKING_MODS.md, step 5](MAKING_MODS.md#5-machines). The Liebherr is a good one to read: a tracked excavator with
+scripts for smooth levers, moving cab levers and the bucket linkage.
