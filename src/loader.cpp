@@ -102,7 +102,12 @@ static std::string Lower(std::string s) { for (auto& c : s) { c = (char)tolower(
 // At start the loader looks at every mods\*\loader\version.dll; when one is newer than itself it puts that one
 // in its place (it renames itself to version.dll.old, which the next start deletes). The newest loader always
 // wins, whatever order the mods were installed in, and it reads every mod the older ones did.
-#define LOADER_VERSION "3.0.0"
+// my-loader: the ZLock build has its own version line (3.1.0 = veilednet's 3.0.0 + ZLock's catalog, tuning and look).
+// It only updates itself to another ZLock build (one that has kZLockMark), so a mod carrying veilednet's plain loader
+// cannot swap the ZLock features out; an older plain loader that replaces version.dll puts this one back from a
+// spare copy (mods\ZLock_Loader\loader\version.dll), as every loader does with a newer copy.
+#define LOADER_VERSION "3.1.0"
+static const char kZLockMark[] = "DT-ZLOCK-LOADER;";
 static const char kVersionMark[] = "DT-MOD-LOADER-VERSION=" LOADER_VERSION ";";   // found in the file by the next loaders
 static HMODULE g_self;
 static const char* MyVersion() { return kVersionMark + sizeof "DT-MOD-LOADER-VERSION=" - 1; }   // "1.6.0;"
@@ -111,12 +116,13 @@ static int VersionKey(const char* v) {                    // "1.6.0" -> 10600 (m
     int a = 0, b = 0, c = 0; sscanf(v, "%d.%d.%d", &a, &b, &c);
     return a * 10000 + b * 100 + c;
 }
-static int FileVersion(const fs::path& p, std::string& text) {   // 0 for a loader older than 1.6 (no mark)
+static int FileVersion(const fs::path& p, std::string& text, bool* zlock = nullptr) {   // 0 for a loader older than 1.6 (no mark)
     FILE* f = _wfopen(p.c_str(), L"rb");
     if (!f) return 0;
     std::string d; char buf[65536]; size_t n;
     while ((n = fread(buf, 1, sizeof buf, f)) > 0) d.append(buf, n);
     fclose(f);
+    if (zlock) *zlock = d.find(kZLockMark) != std::string::npos;
     const char tag[] = "DT-MOD-LOADER-VERSION=";
     for (size_t at = d.find(tag); at != std::string::npos; at = d.find(tag, at + 1)) {
         size_t v = at + sizeof tag - 1, end = d.find(';', v);
@@ -128,6 +134,7 @@ static int FileVersion(const fs::path& p, std::string& text) {   // 0 for a load
 }
 static int UpdateSelf() {                                  // the VersionKey it updated to, 0 = none
     volatile const char* keep = kVersionMark; (void)keep;
+    volatile const char* keepZ = kZLockMark; (void)keepZ;
     wchar_t me[MAX_PATH]; GetModuleFileNameW(g_self, me, MAX_PATH);
     fs::path self(me), old = self; old += L".old";
     std::error_code ec;
@@ -139,7 +146,12 @@ static int UpdateSelf() {                                  // the VersionKey it 
         fs::path c = d / "loader" / "version.dll";
         if (!fs::exists(c, ec)) continue;
         std::string t;
-        int v = FileVersion(c, t);
+        bool z = false;
+        int v = FileVersion(c, t, &z);
+        if (v > mine && !z) {
+            Log("loader: %s carries loader %s, not a ZLock build: this ZLock loader %s stays", U8(c).c_str(), t.c_str(), mineText);
+            continue;
+        }
         if (v > best) { best = v; from = c; bestText = t; }
     }
     if (from.empty()) return 0;
