@@ -36,6 +36,7 @@
 #include "mod_dirs.h"
 #include "ml_api.h"
 #include "luau_bridge.h"
+#include "my_catalog.h"
 
 namespace fs = std::filesystem;
 
@@ -463,7 +464,8 @@ static uintptr_t __fastcall HkRead(const GStr* path, void* out) {
     std::string rel;
     if (!p.empty() && RelData(p, rel)) {
         std::lock_guard<std::mutex> lk(g_mx);
-        if (g_seen.insert(rel).second) Log("read %s", rel.c_str());
+        if (mycat::Redirect(rel)) Log("read %s (a catalog attachment's own spec)", rel.c_str());
+        else if (g_seen.insert(rel).second) Log("read %s", rel.c_str());
         auto it = g_over.find(rel);
         if (it != g_over.end()) {
             static thread_local std::string alt;

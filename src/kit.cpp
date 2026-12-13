@@ -16,6 +16,7 @@
 //    kit was made for (0.1.0 6681a977bee2). They come from its dirttown_addons.py (kit_dec2.h); the code
 //    the kit puts in a new exe section (.dtvar) runs from memory allocated next to the game instead.
 #include "kit.h"
+#include "my_catalog.h"
 #include "inflate.h"
 #include "mod_dirs.h"
 #include "kit_bring.h"
@@ -423,15 +424,25 @@ void LoadMods(const fs::path& game, std::map<std::string, std::string>& over, Lo
                     e.spawnerDisplay = GetS(t, "spawner_display");
                 edits.push_back(e); ne++;
             }
-        // machines from [[catalog]] rows and [[byte_patch]] rows were for game 9b728dc85f75 only (loader 2.x): the
-        // game loads machines itself now (the mod's official\ folder, mod_dirs.cpp)
-        for (const char* gone : { "catalog", "byte_patch", "excavator_bucket" })
+        // my-loader: [[catalog]] machine rows are machines of a stock class on game 5c25db8fe242 (my_catalog.cpp);
+        // each one is made spawnable on every map (ship.toml), like the kit did
+        if (auto it = doc.arrays.find("catalog"); it != doc.arrays.end())
+            for (auto& t : it->second) {
+                const std::string row = GetS(t, "name");
+                if (!mycat::Add(name, row, GetS(t, "display"), GetS(t, "class"), GetS(t, "kind"), GetS(t, "type", "machine"), Log))
+                    continue;
+                Edit e; e.mod = name; e.file = "ship.toml"; e.shipKind = row;
+                edits.push_back(e);
+            }
+        // [[byte_patch]] rows were for game 9b728dc85f75 only (loader 2.x)
+        for (const char* gone : { "byte_patch", "excavator_bucket" })
             if (auto it = doc.arrays.find(gone); it != doc.arrays.end() && !it->second.empty())
                 Log("kit mod %s: %zu [[%s]] row(s) not used: loader 3 leaves machines to the game's own mods (the mod's official folder)",
                     name.c_str(), it->second.size(), gone);
         Log("kit mod %s %s: %d file(s), %d site edit(s)%s", name.c_str(),
             GetS(doc.root, "version").c_str(), nfiles, ne, loaderLayout ? " (files from its override folder)" : "");
     }
+    mycat::AddAliases(over, Log);                         // machines/<row>.toml for rows named apart from their file
     if (edits.empty()) return;
 
     // edited copies of game files, in the order the kit applies them
@@ -750,6 +761,7 @@ void PatchGame(LogFn log) {
             ml::SetPosSlot(L.posSlot ? L.posSlot : 22);
             ml::SetSite(true, L.siteMachines, L.siteSeat, L.sitePlayer, L.siteWalkers);
             if (PatchLight(L)) ml::EngineOn();
+            mycat::Install(g_ib, id, Log);                // my-loader: the mods' catalog machines (5c25db8fe242 only)
             return;
         }
     Log("kit: this dirttown.exe (%s, %llu bytes) is not a build this loader knows: mod files, site edits, Luau and the "
