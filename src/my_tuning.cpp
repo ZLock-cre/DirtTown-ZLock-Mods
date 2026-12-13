@@ -53,7 +53,7 @@ template <class F> void Scan(const std::string& t, F fn) {
                 char* end = nullptr;
                 double v = strtod(t.c_str() + q, &end);
                 size_t n = end ? (size_t)(end - (t.c_str() + q)) : 0;
-                if (n && std::isfinite(v)) fn(w, v, q, q + n);
+                if (n && std::isfinite(v)) fn(w, v, q, q + n, sec, key);
             }
         }
         i = e + 1;
@@ -61,7 +61,7 @@ template <class F> void Scan(const std::string& t, F fn) {
 }
 std::vector<Fig> Figures(const std::string& t) {
     std::vector<Fig> v;
-    Scan(t, [&](int w, double x, size_t, size_t) { v.push_back({ w, x }); });
+    Scan(t, [&](int w, double x, size_t, size_t, const std::string&, const std::string&) { v.push_back({ w, x }); });
     return v;
 }
 std::string Num(double v, bool integer) {
@@ -70,12 +70,28 @@ std::string Num(double v, bool integer) {
     else { snprintf(b, sizeof b, "%.6g", v); if (!strchr(b, '.') && !strchr(b, 'e')) strcat(b, ".0"); }
     return b;
 }
-std::string Scaled(const std::string& t, Pct p) {
+// The game's own limits for a mod in its format (format 2), read from the 5c25 exe: [[engine]] power 0x1E6953 and
+// rimpull 0x1DD6BC / 0x1F1D8A are 1000 to 2e6, top_speed 0.1 to 20 in [[hydrostatic_drive]] (0x1DD7EB) and 0.1 to 60
+// in [[wheel_drive]] (0x1F1DC5). A figure past them makes the game refuse the whole mod, so a tuned one stops there.
+// Game specs (machines/*.toml) have no such check (the D11 runs at 9e6 rimpull), so they are not held.
+bool Limits(const std::string& sec, const std::string& key, double& lo, double& hi) {
+    if (key == "power" || key == "rimpull") { lo = 1000; hi = 2e6; return true; }
+    if (key == "top_speed") { lo = 0.1; hi = sec == "hydrostatic_drive" ? 20 : 60; return true; }
+    return false;
+}
+std::string Scaled(const std::string& t, Pct p, const char* held_for = nullptr) {
     std::string out; size_t at = 0;
-    Scan(t, [&](int w, double v, size_t s, size_t e) {
+    Scan(t, [&](int w, double v, size_t s, size_t e, const std::string& sec, const std::string& key) {
         const bool integer = t.find_first_of(".eE", s) >= e;
         out.append(t, at, s - at);
-        out += Num(v * (w == 1 ? p.power : p.speed) / 100.0, integer);
+        double x = v * (w == 1 ? p.power : p.speed) / 100.0, lo, hi;
+        if (held_for && Limits(sec, key, lo, hi) && (x < lo || x > hi)) {
+            const double y = x < lo ? lo : hi;
+            Log("tune: %s: [[%s]] %s %g held at %g, the game refuses a mod past %g to %g", held_for, sec.c_str(),
+                key.c_str(), x, y, lo, hi);
+            x = y;
+        }
+        out += Num(x, integer);
         at = e;
     });
     out.append(t, at, std::string::npos);
@@ -282,7 +298,7 @@ void Official(const fs::path& src, const fs::path& dst) {
         if (!have) g_official.push_back({ key, disp.empty() ? id : disp, id });
         ReleaseSRWLockExclusive(&g_lock);
         const Pct p = Get(key);
-        const std::string want = (p.power == 100 && p.speed == 100) ? text : Scaled(text, p);
+        const std::string want = (p.power == 100 && p.speed == 100) ? text : Scaled(text, p, key.c_str());
         const fs::path out = dst / PathU8(file);
         if (ReadFile(out) == want) continue;
         if (FILE* f = _wfopen(out.c_str(), L"wb")) { fwrite(want.data(), 1, want.size(), f); fclose(f); }

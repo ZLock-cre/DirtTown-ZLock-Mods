@@ -284,6 +284,9 @@ loaded back with the site:
 - the **Dee CAT Graders**: 140M, 160M and 16M style motor graders (wheels, articulated frame, moving blade, grade
   screen, walk surface), which come as bare folders. See
   [A mod without an official folder](#a-mod-without-an-official-folder-like-the-dee-cat-graders).
+- the **627F Scraper** (twin-engine open-bowl scraper, by hedge, item id `scraper_627f`, added 2026-12-13), also a
+  bare folder: installed the same way as `mods\Scraper627F\official\scraper_627f\`. Its own keys: K / I bowl,
+  L / J apron, O / U ejector, N / M push-pull bail, `/` grade hold, 1 to 4 speed range (see its `README.txt`).
 
 ### Which kind to use
 
