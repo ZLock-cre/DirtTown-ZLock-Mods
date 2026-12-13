@@ -13,7 +13,8 @@ and says so in its log (see [Checking it worked](#checking-it-worked)).
 **Two kinds of machine mod.** Sections 1 to 7 are about **catalog mods** (`[[catalog]]` rows that borrow one of the
 game's machine types). The other kind is a mod in **the game's own format**, with an `official\` folder, like the
 Liebherr R 9350 from Nexus Mods: see [section 8](#8-mods-in-the-games-own-format-like-the-liebherr-r-9350). Both
-kinds work side by side.
+kinds work side by side. Mods that change the game's settings instead of adding a machine, like Real Soil, are in
+[section 9](#9-settings-mods-site-edits-like-real-soil).
 
 ---
 
@@ -445,3 +446,95 @@ does not ship it)`. That is harmless: the machine is still delivered.
 To **make** one yourself, the full reference is [OFFICIAL_MODS.md](OFFICIAL_MODS.md) and
 [MAKING_MODS.md, step 5](MAKING_MODS.md#5-machines). The Liebherr is a good one to read: a tracked excavator with
 scripts for smooth levers, moving cab levers and the bucket linkage.
+
+---
+
+## 9. Settings mods: site edits (like Real Soil)
+
+Some mods add no machine at all: they change numbers in the game's own settings files. **Real Soil** 2.1.0 (by
+Jack, from Nexus Mods) is one: it changes how soil heaps, clumps and slides. Installed 2026-12-12: all its edits
+applied, and the site loaded, saved and exited cleanly.
+
+A mod like this is only a `mod.toml` (and maybe a readme). Each change is a `[[site_edit]]` row: find this exact
+text in a game file, put this text in its place. The loader makes the edited copy in memory at start and writes it
+to `Dirt Town\mods\.cache\`; **the game's own files are never changed**. Take the mod out and the game is as before.
+
+```toml
+name = "Real Soil"
+version = "2.1.0"
+
+# dirt: angle of repose and slide 50.0/28.0 -> 34.0/22.0 deg
+[[site_edit]]
+file = "materials/materials.toml"
+find = "name = \"dirt\"\nrepose_deg = 50.0\nslide_deg = 28.0\n"
+replace = "name = \"dirt\"\nrepose_deg = 34.0\nslide_deg = 22.0\n"
+```
+
+| key | what it does |
+|---|---|
+| `file` | the game file to change, a path inside the game's data (`materials/materials.toml`, `grains.toml`, `ship.toml`...) |
+| `find` | the exact text to look for, `\n` for each line end. It must be in the file **exactly once**, or the edit is skipped |
+| `replace` | what goes in its place (leave it out to delete the found text) |
+| `append` | instead of find/replace: text added at the end of the file |
+
+### Installing one
+
+1. Close the game.
+2. Put the mod folder (the one with `mod.toml`) or its zip in `Dirt Town\mods\`. Real Soil is
+   `Dirt Town\mods\RealSoil\mod.toml`.
+3. Start the game. Edits are made **only at start**: restart after adding, changing or removing one.
+
+Before you install, you can check the edits match your game: copy the file out with
+`python tools\dt_files.py --game "<the Dirt Town folder>" get materials/materials.toml` and look for each `find`
+text in it. (`--game` is needed when you run it from outside the game folder.)
+
+### How edits from several mods work together
+
+- Mods are applied in **folder-name order** (`A` before `Z`, not case sensitive), and every edit works on the text
+  the edits before it left. So a later mod can change a line an earlier mod already changed, if its `find` is
+  written for that text.
+- That is why Real Soil carries three extra edits for **Realistic Excavator Physics & Soil**: they find that mod's
+  text. Without that mod they find nothing, and the log shows **three `edit skipped` lines. That is normal.**
+- Two mods that change **the same lines** of the same file clash: the second one's `find` no longer matches, and its
+  edit is skipped. Different lines of the same file are fine.
+- An edit applies to a mod's replacement file too: if a mod puts its own `materials/materials.toml` in place, the
+  edits are made on that one.
+- Your other mods don't clash with Real Soil: the CAT_395's only site edit is on `ship.toml`, and the catalog rows
+  only add lines to `ship.toml`.
+
+### Checking it worked
+
+In `Dirt Town\mods\modloader.log`:
+
+```
+kit mod Real Soil 2.1.0: 0 file(s), 13 site edit(s)                                  <- the mod was read
+kit: Real Soil, edit on materials/materials.toml: the text to find occurs 0 times (needs exactly 1), edit skipped
+kit: Real Soil, edit on materials/materials.toml: the text to find occurs 0 times (needs exactly 1), edit skipped
+kit: Real Soil, edit on grains.toml: the text to find occurs 0 times (needs exactly 1), edit skipped
+kit: materials/materials.toml edited -> ...\Dirt Town\mods\.cache\materials\materials.toml   <- the edited copy
+kit: grains.toml edited -> ...\Dirt Town\mods\.cache\grains.toml
+override materials/materials.toml -> ...\mods\.cache\materials\materials.toml (ok)   <- the game read it
+override grains.toml -> ...\mods\.cache\grains.toml (ok)
+```
+
+To see the values the game got, open the files in `Dirt Town\mods\.cache\`. For Real Soil on build 5c25db8fe242:
+
+| soil | heap angle (game → Real Soil) | other changes |
+|---|---|---|
+| dirt | 50° → 34° | softer clumps (grain cohesion 4 → 2.5), a little cohesion for loose dirt |
+| clay | 50° → 38° | firm clumps (grain cohesion 40 → 20) |
+| topsoil | 45° → 32° | runs loose (grain cohesion 30 → 3) |
+| duff (forest topsoil) | 45° → 32° | the same as topsoil |
+| `grains.toml` | | over-steep soil slumps twice as fast and twice as far; the grain solver runs 6 passes, not 4 |
+
+The extra solver passes cost a little CPU while dirt moves: `valley.3` ran at about 56 fps with Real Soil against
+59 the run before (one run each, so not a firm figure).
+
+| in `modloader.log` | what to do |
+|---|---|
+| `edit skipped` lines you did not expect | the `find` text isn't in the file once: the game updated, or another mod changed those lines first. Check the mod's readme (some skips are on purpose), then look for the text in the file from `dt_files.py` |
+| `occurs 2 times (needs exactly 1)` | the `find` text is too short: it must include enough lines to be unique |
+| `... edits X, which is not in the game: skipped` | the `file` path is wrong, or the game no longer has that file |
+| `data.pack could not be read: site edits and catalog entries are not applied` | the loader couldn't open the game's data: check the game install (Steam → Verify) |
+| `could not write ...\.cache\...` | the `mods\.cache` folder can't be written: close anything that has it open |
+| no `kit mod <name>` line at all | `mod.toml` was not read: look for `mod.toml not read` and the line it names |
