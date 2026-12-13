@@ -480,18 +480,109 @@ void SelfTestPoll(std::uintptr_t site) {
     SelfTestStart(site, buf);
 }
 
+// ---- my-loader: ZLock's look, for the F10 spawner and the tuning menu
+// The logo: res/zlock_logo.rgba built into the DLL (resource 201: width, height, then RGBA rows), handed to the game's
+// renderer as an ImGui 1.92 user texture (the backend makes it from tex->Pixels: backend flag RendererHasTextures)
+ImTextureData* g_logo = nullptr;
+ImTextureData* Logo() {
+    static bool tried = false;
+    if (tried) return g_logo;
+    tried = true;
+    if (!(ImGui::GetIO().BackendFlags & ImGuiBackendFlags_RendererHasTextures)) { Log("tune: logo: the game's renderer takes no new textures"); return nullptr; }
+    HMODULE me = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)(void*)&Logo, &me);
+    HRSRC r = me ? FindResourceW(me, MAKEINTRESOURCEW(201), MAKEINTRESOURCEW(10)) : nullptr;     // 10: RT_RCDATA
+    HGLOBAL g = r ? LoadResource(me, r) : nullptr;
+    const uint32_t* hd = g ? (const uint32_t*)LockResource(g) : nullptr;
+    const DWORD sz = r ? SizeofResource(me, r) : 0;
+    if (!hd || sz < 8 || hd[0] == 0 || hd[1] == 0 || hd[0] > 4096 || hd[1] > 4096 || sz != 8 + hd[0] * hd[1] * 4) {
+        Log("tune: logo: not found in the DLL"); return nullptr;
+    }
+    ImTextureData* t = IM_NEW(ImTextureData)();
+    t->Create(ImTextureFormat_RGBA32, (int)hd[0], (int)hd[1]);
+    memcpy(t->Pixels, hd + 2, (size_t)hd[0] * hd[1] * 4);
+    ImGui::RegisterUserTexture(t);
+    g_logo = t;
+    Log("tune: logo %ux%u handed to the game's renderer", hd[0], hd[1]);
+    return t;
+}
+// the colours while the tuning menu draws: silver ink, electric blue for what changed, near-black ground
+struct ZTheme {
+    ImU32 ink = kInk, red = kRed, muted = kMuted, top = kPaperTop, bot = kPaperBot, paper = kPaper, rule = kRule;
+    ZTheme() {
+        kInk = IM_COL32(220, 228, 238, 255); kRed = IM_COL32(40, 150, 255, 255); kMuted = IM_COL32(128, 150, 182, 255);
+        kPaperTop = IM_COL32(22, 30, 46, 255); kPaperBot = IM_COL32(6, 8, 14, 255);
+        kPaper = IM_COL32(8, 11, 18, 255); kRule = IM_COL32(36, 120, 235, 255);
+        const ImVec4 ink = ImGui::ColorConvertU32ToFloat4(kInk);
+        ImGui::PushStyleColor(ImGuiCol_Text, ink);
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImGui::ColorConvertU32ToFloat4(kMuted));
+        ImGui::PushStyleColor(ImGuiCol_Border, ink);
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(1, 1, 1, 0.04f));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.16f, 0.59f, 1.0f, 0.45f));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.16f, 0.59f, 1.0f, 0.70f));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.16f, 0.59f, 1.0f, 0.90f));
+    }
+    bool on = true;
+    void Off() {
+        if (!on) return;
+        on = false;
+        ImGui::PopStyleColor(7);
+        kInk = ink; kRed = red; kMuted = muted; kPaperTop = top; kPaperBot = bot; kPaper = paper; kRule = rule;
+    }
+    ~ZTheme() { Off(); }
+};
+// the sheet: a dark steel panel with a blue glow round its edge
+void ZPanel(ImDrawList* dl, ImVec2 a, ImVec2 b) {
+    const float k = S();
+    for (int i = 6; i >= 1; --i) {                      // the glow outside
+        float o = i * 2.0f * k;
+        dl->AddRect(ImVec2(a.x - o, a.y - o), ImVec2(b.x + o, b.y + o), IM_COL32(30, 140, 255, 10 + (6 - i) * 7), 6 * k, 0, 2.0f * k);
+    }
+    dl->AddRectFilledMultiColor(a, b, kPaperTop, kPaperTop, kPaperBot, kPaperBot);
+    float step = 4.0f * k;                              // faint brushed-steel lines
+    for (float y = a.y + step; y < b.y - 2; y += step)
+        dl->AddLine(ImVec2(a.x, std::floor(y) + 0.5f), ImVec2(b.x, std::floor(y) + 0.5f), IM_COL32(255, 255, 255, 5));
+    dl->AddRect(a, b, IM_COL32(40, 150, 255, 255), 0, 0, Px(2.5f));                                   // blue edge
+    dl->AddRect(ImVec2(a.x + 4 * k, a.y + 4 * k), ImVec2(b.x - 4 * k, b.y - 4 * k), IM_COL32(200, 210, 225, 50), 0, 0, Px(1.0f));   // silver inner line
+}
+// the top of a sheet: the ZLock logo across it and the menu's name under it ("M Y   T U N I N G")
+void ZHeader(ImDrawList* dl, const char* spaced, const char* plain) {
+    const float k = S();
+    ImTextureData* logo = Logo();
+    if (!logo) { Font f(fBlack, kTitle); ImGui::TextUnformatted(plain); return; }
+    float full = ImGui::GetContentRegionAvail().x, lw = std::fmin(full - 60 * k, 420 * k);
+    float lh = std::floor(lw * logo->Height / (float)logo->Width);
+    ImVec2 p = ImGui::GetCursorScreenPos(), a(std::floor(p.x + (full - lw) * 0.5f), p.y);
+    if (logo->Status == ImTextureStatus_OK) dl->AddImage(logo->GetTexRef(), a, ImVec2(a.x + lw, a.y + lh));
+    ImGui::Dummy(ImVec2(full, lh));
+    Font f(fBlack, kCaps * 1.05f);
+    ImVec2 ts = ImGui::CalcTextSize(spaced), q = ImGui::GetCursorScreenPos();
+    dl->AddText(ImVec2(std::floor(q.x + (full - ts.x) * 0.5f), q.y), kRed, spaced);
+    ImGui::Dummy(ImVec2(full, ts.y + 2 * k));
+}
+// the heavy rule under the header: blue, bright in the middle
+void ZRule(ImDrawList* dl) {
+    const float k = S();
+    ImVec2 p = ImGui::GetCursorScreenPos(); float full = ImGui::GetContentRegionAvail().x, t = float(int(3 * k + 0.5f));
+    const ImU32 deep = IM_COL32(10, 70, 200, 255);
+    dl->AddRectFilledMultiColor(p, ImVec2(p.x + full * 0.5f, p.y + t), deep, kRed, kRed, deep);
+    dl->AddRectFilledMultiColor(ImVec2(p.x + full * 0.5f, p.y), ImVec2(p.x + full, p.y + t), kRed, deep, deep, kRed);
+    ImGui::Dummy(ImVec2(full, t + 3 * k));
+}
+
 void Sheet(std::uintptr_t site) {
     if (g_light) LightRows(site);
     ImGuiIO& io = ImGui::GetIO();
     const ImVec2 disp = io.DisplaySize;
     const float k = g_k, clipRoom = 26.0f * k;
-    const float w = std::fmin(500.0f * k, disp.x - 20), h = std::fmin(640.0f * k, disp.y * 0.86f);
+    const float w = std::fmin(500.0f * k, disp.x - 20), h = std::fmin(760.0f * k, disp.y * 0.92f);
     if (g_pos.x < 0) g_pos = ImVec2(std::floor(disp.x - w - 40 * k), std::floor(70 * k));
     ImGui::SetNextWindowPos(g_pos, ImGuiCond_Appearing);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
     const ImGuiWindowFlags fl = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
     if (!ImGui::Begin("##dtspawner", nullptr, fl)) { ImGui::End(); return; }
+    ZTheme theme;                                       // ZLock's colours until the sheet is done (off before End)
     ImVec2 pos = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
     ImVec2 fix(pos.x < 0 ? 0 : pos.x + sz.x > disp.x ? disp.x - sz.x : pos.x, pos.y < clipRoom ? clipRoom : pos.y + sz.y > disp.y ? disp.y - sz.y : pos.y);
     if (fix.x != pos.x || fix.y != pos.y) ImGui::SetWindowPos(fix);
@@ -500,13 +591,12 @@ void Sheet(std::uintptr_t site) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
     dl->PushClipRectFullScreen();
-    Paper(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y));
-    Clip(dl, wp.x + ws.x * 0.5f, wp.y, ws.x * 0.24f);
+    ZPanel(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y));
     dl->PopClipRect();
 
-    // title, the red cross, the heavy rule
-    ImGui::Dummy(ImVec2(0, 4 * k));
-    { Font f(fBlack, kTitle); ImGui::TextUnformatted("SPAWNER"); }
+    // the ZLock logo and the title, the blue cross, the heavy rule
+    ImGui::Dummy(ImVec2(0, 2 * k));
+    ZHeader(dl, "S P A W N E R", "SPAWNER");
     {
         ImVec2 back = ImGui::GetCursorScreenPos();
         float c = 22 * k;
@@ -520,11 +610,7 @@ void Sheet(std::uintptr_t site) {
         dl->AddLine(ImVec2(a.x + c - in, a.y + in), ImVec2(a.x + in, a.y + c - in), kRed, 4.2f * k);
         ImGui::SetCursorScreenPos(back);
     }
-    {
-        ImVec2 p = ImGui::GetCursorScreenPos(); float full = ImGui::GetContentRegionAvail().x, t = float(int(3 * k + 0.5f));
-        dl->AddRectFilled(p, ImVec2(p.x + full, p.y + t), kInk);
-        ImGui::Dummy(ImVec2(full, t + 3 * k));
-    }
+    ZRule(dl);
     Dim(site ? "IN A SITE" : "NOT IN A SITE \xC2\xB7 LOAD ONE TO ORDER");
     ImGui::Dummy(ImVec2(0, 3 * k));
 
@@ -662,77 +748,12 @@ void Sheet(std::uintptr_t site) {
         char foot[96]; snprintf(foot, sizeof foot, "Dirt Town spawner \xC2\xB7 %s puts it away", g_keyName);
         Dim(foot);
     }
+    theme.Off();
     ImGui::End();
 }
 
 // ---- my-loader: the tuning menu (Insert). Machines: power and speed of each type, in percent (my_tuning.cpp).
 // Deliveries: a heap of sand or gravel in front of you (luau::Pile).
-// ---- my-loader: ZLock's look for the tuning menu
-// The logo: res/zlock_logo.rgba built into the DLL (resource 201: width, height, then RGBA rows), handed to the game's
-// renderer as an ImGui 1.92 user texture (the backend makes it from tex->Pixels: backend flag RendererHasTextures)
-ImTextureData* g_logo = nullptr;
-ImTextureData* Logo() {
-    static bool tried = false;
-    if (tried) return g_logo;
-    tried = true;
-    if (!(ImGui::GetIO().BackendFlags & ImGuiBackendFlags_RendererHasTextures)) { Log("tune: logo: the game's renderer takes no new textures"); return nullptr; }
-    HMODULE me = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)(void*)&Logo, &me);
-    HRSRC r = me ? FindResourceW(me, MAKEINTRESOURCEW(201), MAKEINTRESOURCEW(10)) : nullptr;     // 10: RT_RCDATA
-    HGLOBAL g = r ? LoadResource(me, r) : nullptr;
-    const uint32_t* hd = g ? (const uint32_t*)LockResource(g) : nullptr;
-    const DWORD sz = r ? SizeofResource(me, r) : 0;
-    if (!hd || sz < 8 || hd[0] == 0 || hd[1] == 0 || hd[0] > 4096 || hd[1] > 4096 || sz != 8 + hd[0] * hd[1] * 4) {
-        Log("tune: logo: not found in the DLL"); return nullptr;
-    }
-    ImTextureData* t = IM_NEW(ImTextureData)();
-    t->Create(ImTextureFormat_RGBA32, (int)hd[0], (int)hd[1]);
-    memcpy(t->Pixels, hd + 2, (size_t)hd[0] * hd[1] * 4);
-    ImGui::RegisterUserTexture(t);
-    g_logo = t;
-    Log("tune: logo %ux%u handed to the game's renderer", hd[0], hd[1]);
-    return t;
-}
-// the colours while the tuning menu draws: silver ink, electric blue for what changed, near-black ground
-struct ZTheme {
-    ImU32 ink = kInk, red = kRed, muted = kMuted, top = kPaperTop, bot = kPaperBot, paper = kPaper, rule = kRule;
-    ZTheme() {
-        kInk = IM_COL32(220, 228, 238, 255); kRed = IM_COL32(40, 150, 255, 255); kMuted = IM_COL32(128, 150, 182, 255);
-        kPaperTop = IM_COL32(22, 30, 46, 255); kPaperBot = IM_COL32(6, 8, 14, 255);
-        kPaper = IM_COL32(8, 11, 18, 255); kRule = IM_COL32(36, 120, 235, 255);
-        const ImVec4 ink = ImGui::ColorConvertU32ToFloat4(kInk);
-        ImGui::PushStyleColor(ImGuiCol_Text, ink);
-        ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImGui::ColorConvertU32ToFloat4(kMuted));
-        ImGui::PushStyleColor(ImGuiCol_Border, ink);
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(1, 1, 1, 0.04f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.16f, 0.59f, 1.0f, 0.45f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.16f, 0.59f, 1.0f, 0.70f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.16f, 0.59f, 1.0f, 0.90f));
-    }
-    bool on = true;
-    void Off() {
-        if (!on) return;
-        on = false;
-        ImGui::PopStyleColor(7);
-        kInk = ink; kRed = red; kMuted = muted; kPaperTop = top; kPaperBot = bot; kPaper = paper; kRule = rule;
-    }
-    ~ZTheme() { Off(); }
-};
-// the sheet: a dark steel panel with a blue glow round its edge
-void ZPanel(ImDrawList* dl, ImVec2 a, ImVec2 b) {
-    const float k = S();
-    for (int i = 6; i >= 1; --i) {                      // the glow outside
-        float o = i * 2.0f * k;
-        dl->AddRect(ImVec2(a.x - o, a.y - o), ImVec2(b.x + o, b.y + o), IM_COL32(30, 140, 255, 10 + (6 - i) * 7), 6 * k, 0, 2.0f * k);
-    }
-    dl->AddRectFilledMultiColor(a, b, kPaperTop, kPaperTop, kPaperBot, kPaperBot);
-    float step = 4.0f * k;                              // faint brushed-steel lines
-    for (float y = a.y + step; y < b.y - 2; y += step)
-        dl->AddLine(ImVec2(a.x, std::floor(y) + 0.5f), ImVec2(b.x, std::floor(y) + 0.5f), IM_COL32(255, 255, 255, 5));
-    dl->AddRect(a, b, IM_COL32(40, 150, 255, 255), 0, 0, Px(2.5f));                                   // blue edge
-    dl->AddRect(ImVec2(a.x + 4 * k, a.y + 4 * k), ImVec2(b.x - 4 * k, b.y - 4 * k), IM_COL32(200, 210, 225, 50), 0, 0, Px(1.0f));   // silver inner line
-}
-
 bool g_tuneOpen = false;
 int g_tuneTab = 0, g_pileMat = 0, g_pileSize = 1;
 char g_tuneKey[16] = "Ins";
@@ -888,18 +909,7 @@ void TuneSheet(std::uintptr_t site) {
     dl->PopClipRect();
 
     ImGui::Dummy(ImVec2(0, 2 * k));
-    if (ImTextureData* logo = Logo()) {                 // the ZLock logo across the top, then the menu's name under it
-        float full = ImGui::GetContentRegionAvail().x, lw = std::fmin(full - 60 * k, 420 * k);
-        float lh = std::floor(lw * logo->Height / (float)logo->Width);
-        ImVec2 p = ImGui::GetCursorScreenPos(), a(std::floor(p.x + (full - lw) * 0.5f), p.y);
-        if (logo->Status == ImTextureStatus_OK) dl->AddImage(logo->GetTexRef(), a, ImVec2(a.x + lw, a.y + lh));
-        ImGui::Dummy(ImVec2(full, lh));
-        Font f(fBlack, kCaps * 1.05f);
-        const char* t = "M Y   T U N I N G";
-        ImVec2 ts = ImGui::CalcTextSize(t), q = ImGui::GetCursorScreenPos();
-        dl->AddText(ImVec2(std::floor(q.x + (full - ts.x) * 0.5f), q.y), kRed, t);
-        ImGui::Dummy(ImVec2(full, ts.y + 2 * k));
-    } else { Font f(fBlack, kTitle); ImGui::TextUnformatted("MY TUNING"); }
+    ZHeader(dl, "M Y   T U N I N G", "MY TUNING");     // the ZLock logo across the top, the menu's name under it
     {
         ImVec2 back = ImGui::GetCursorScreenPos();
         float c = 22 * k;
@@ -913,13 +923,7 @@ void TuneSheet(std::uintptr_t site) {
         dl->AddLine(ImVec2(a.x + c - in, a.y + in), ImVec2(a.x + in, a.y + c - in), kRed, 4.2f * k);
         ImGui::SetCursorScreenPos(back);
     }
-    {
-        ImVec2 p = ImGui::GetCursorScreenPos(); float full = ImGui::GetContentRegionAvail().x, t = float(int(3 * k + 0.5f));
-        const ImU32 deep = IM_COL32(10, 70, 200, 255);   // a blue bar, bright in the middle
-        dl->AddRectFilledMultiColor(p, ImVec2(p.x + full * 0.5f, p.y + t), deep, kRed, kRed, deep);
-        dl->AddRectFilledMultiColor(ImVec2(p.x + full * 0.5f, p.y), ImVec2(p.x + full, p.y + t), kRed, deep, deep, kRed);
-        ImGui::Dummy(ImVec2(full, t + 3 * k));
-    }
+    ZRule(dl);
     Dim(site ? "IN A SITE" : "NOT IN A SITE \xC2\xB7 LOAD ONE TO USE IT");
     ImGui::Dummy(ImVec2(0, 3 * k));
     {
