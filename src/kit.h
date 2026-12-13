@@ -22,4 +22,7 @@ const SpawnerReplacement* FindSpawnerReplacement(const char* id);
 // Engine side, in memory: the kit's changes to dirttown.exe (machine variants, a spec per variant, the mods'
 // catalog rows, the F6 spawn menu...) for the game build the kit knows. Only when LoadMods found a kit mod.
 void PatchGame(LogFn log);
+
+// my-loader: a game file's text as the game would get it from data.pack (no mod's copy); false when it has none
+bool ReadGameFile(const std::string& rel, std::string& out);
 }

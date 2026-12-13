@@ -3,6 +3,7 @@
 // Every address below is an RVA in dirttown.exe 5c25db8fe242 (SHA256 669f09a3...). Install() checks the bytes of
 // every place it changes before it changes any of them, so another build of the game is left alone.
 #include "my_catalog.h"
+#include "my_tuning.h"
 #include "ml_api.h"
 #include "kit_bring.h"
 #include <intrin.h>
@@ -179,10 +180,14 @@ void* HkSpec(void* out, std::uintptr_t world, void* cache, const char* cls, std:
         if (r && !r->att && r->cls == cls) {
             void* c = CacheFor(world, r);
             Once("spec " + r->name, "mycat: spec %s (class %s, cache %p)", r->name.c_str(), r->cls.c_str(), c);
-            return g_spec[I](out, world, c, r->name.c_str(), row, parse);
+            void* got = g_spec[I](out, world, c, r->name.c_str(), row, parse);
+            if (out) mytune::OnSpec(world, r->name.c_str(), *(void**)out);   // shared_ptr<Spec>: the object first
+            return got;
         }
     }
-    return g_spec[I](out, world, cache, cls, row, parse);
+    void* got = g_spec[I](out, world, cache, cls, row, parse);
+    if (out && cls) mytune::OnSpec(world, cls, *(void**)out);
+    return got;
 }
 template <int... I> struct Hooks { static inline void* const fn[] = { (void*)&HkSpec<I>... }; };
 using SpecHooks = Hooks<0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10>;
@@ -486,6 +491,11 @@ std::size_t Count() {
     std::size_t n = 0;
     for (auto& r : g_rows) if (r.ok) n++;
     return n;
+}
+std::vector<MachineRow> Machines() {
+    std::vector<MachineRow> v;
+    for (auto& r : g_rows) if (r.ok && !r.att) v.push_back({ r.name, r.display, r.cls });
+    return v;
 }
 
 bool Install(std::uint8_t* ib, const std::string& gameId, LogFn log) {

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace mycat {
 using LogFn = void (*)(const char* fmt, ...);
@@ -24,6 +25,10 @@ bool Add(const std::string& mod, const std::string& name, const std::string& dis
 void AddAliases(std::map<std::string, std::string>& over, LogFn log);
 
 std::size_t Count();
+
+// my-loader tuning menu: the catalog machines (row name, display, class), in the order they were added
+struct MachineRow { std::string name, display, cls; };
+std::vector<MachineRow> Machines();
 
 // The file reader asks this for each read: a catalog attachment's spec is read from its own file while the game
 // reads machines/<class>.toml for it. Changes `rel` and returns true then.

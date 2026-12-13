@@ -22,5 +22,9 @@ void Flush();                                           // write the store's cha
 int CompleteNow(std::uintptr_t site, const char* name);   // world.complete_job, from the frame
 int RemoveNow(std::uintptr_t site, const char* name);   // world.remove, from the frame
 bool TakeSpawn(char* item, int n, bool* station, float* move);   // move[4]: a world.move when move[0] != 0   // a script's loader.spawn, for the spawner
-void SetSite(std::uintptr_t site);                       // the site of the last tick (loader.player_pos, loader.controlled)
+void SetSite(std::uintptr_t site);
+// my-loader tuning menu: a heap of `material` ("sand", "gravel") of about `volume` m3 whose near edge is `ahead`
+// metres in front of the player (the camera's way). Call it from the frame. msg says what happened, for the player.
+// from: { x, z, forward x, forward z } (null: the player's place and the camera's way)
+bool Pile(std::uintptr_t site, const char* material, double volume, double ahead, const double* from, char* msg, int n);                       // the site of the last tick (loader.player_pos, loader.controlled)
 }

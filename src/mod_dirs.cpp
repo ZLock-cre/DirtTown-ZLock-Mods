@@ -9,6 +9,7 @@
 //   MyTruck.zip: version.dll, mods\my_truck\mod.toml, ...    (a zip made to unpack into the game folder)
 // A folder mods\<name> beats a zip with a mod of the same name (the player unpacked it and kept the zip).
 #include "mod_dirs.h"
+#include "my_tuning.h"
 #include "inflate.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -644,7 +645,7 @@ bool InstallOfficial(const std::string& mod, const fs::path& dir, const std::vec
                     Log("mod %s: %s is in the game's mods folder already, not from the loader: left as it is", mod.c_str(), U8(dst).c_str());
                     continue;
                 }
-                if (ReadAll(dst / ".modloader") == stamp) continue;
+                if (ReadAll(dst / ".modloader") == stamp) { mytune::Official(e.path(), dst); continue; }   // my tuning menu
                 fs::remove_all(dst, ec);
             }
             fs::create_directories(dst, ec);
@@ -652,6 +653,7 @@ bool InstallOfficial(const std::string& mod, const fs::path& dir, const std::vec
             for (auto& f : fs::directory_iterator(e.path(), ec))
                 if (f.is_regular_file(ec)) ok = fs::copy_file(f.path(), dst / f.path().filename(), fs::copy_options::overwrite_existing, ec) && ok;
             if (FILE* m = _wfopen((dst / ".modloader").c_str(), L"wb")) { fwrite(stamp.data(), 1, stamp.size(), m); fclose(m); }
+            mytune::Official(e.path(), dst);                    // my tuning menu: power and speed
             Log("mod %s: its machines in the game's own format -> %s%s", mod.c_str(), U8(dst).c_str(), ok ? "" : " (some files FAILED to copy)");
         }
         g_official.push_back(U8(e.path().filename()) + " (" + mod + ")");

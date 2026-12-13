@@ -14,6 +14,7 @@
 #include "kit_bring.h"
 #include "ml_api.h"
 #include "mod_config.h"
+#include "my_tuning.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <windows.h>
@@ -62,9 +63,10 @@ uint32_t Rip(uint32_t at, uint32_t dispAt, uint32_t next) { return next + *(int3
 ImFont *fBlack, *fBold, *fLabel, *fMono, *fMonoBold;
 float g_k = 1.0f;                                      // sheet size (1 at 1080p)
 constexpr float kTitle = 27.0f, kSection = 17.5f, kLabel = 17.0f, kCaps = 13.5f, kSmall = 13.0f, kMono = 15.5f;
-constexpr ImU32 kInk = IM_COL32(42, 35, 22, 255), kRed = IM_COL32(178, 59, 40, 255), kMuted = IM_COL32(112, 98, 62, 255);
-constexpr ImU32 kPaperTop = IM_COL32(240, 224, 166, 255), kPaperBot = IM_COL32(222, 202, 130, 255);
-constexpr ImU32 kPaper = IM_COL32(236, 220, 160, 255), kRule = IM_COL32(170, 150, 96, 255);
+// (not constexpr: the tuning menu swaps them for ZLock's blue, black and silver while it draws, see ZTheme)
+ImU32 kInk = IM_COL32(42, 35, 22, 255), kRed = IM_COL32(178, 59, 40, 255), kMuted = IM_COL32(112, 98, 62, 255);
+ImU32 kPaperTop = IM_COL32(240, 224, 166, 255), kPaperBot = IM_COL32(222, 202, 130, 255);
+ImU32 kPaper = IM_COL32(236, 220, 160, 255), kRule = IM_COL32(170, 150, 96, 255);
 
 float S() { return g_k; }
 ImU32 Col(ImU32 c, float a = 1.0f) { ImVec4 v = ImGui::ColorConvertU32ToFloat4(c); v.w *= a; return ImGui::ColorConvertFloat4ToU32(v); }
@@ -663,6 +665,383 @@ void Sheet(std::uintptr_t site) {
     ImGui::End();
 }
 
+// ---- my-loader: the tuning menu (Insert). Machines: power and speed of each type, in percent (my_tuning.cpp).
+// Deliveries: a heap of sand or gravel in front of you (luau::Pile).
+// ---- my-loader: ZLock's look for the tuning menu
+// The logo: res/zlock_logo.rgba built into the DLL (resource 201: width, height, then RGBA rows), handed to the game's
+// renderer as an ImGui 1.92 user texture (the backend makes it from tex->Pixels: backend flag RendererHasTextures)
+ImTextureData* g_logo = nullptr;
+ImTextureData* Logo() {
+    static bool tried = false;
+    if (tried) return g_logo;
+    tried = true;
+    if (!(ImGui::GetIO().BackendFlags & ImGuiBackendFlags_RendererHasTextures)) { Log("tune: logo: the game's renderer takes no new textures"); return nullptr; }
+    HMODULE me = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)(void*)&Logo, &me);
+    HRSRC r = me ? FindResourceW(me, MAKEINTRESOURCEW(201), MAKEINTRESOURCEW(10)) : nullptr;     // 10: RT_RCDATA
+    HGLOBAL g = r ? LoadResource(me, r) : nullptr;
+    const uint32_t* hd = g ? (const uint32_t*)LockResource(g) : nullptr;
+    const DWORD sz = r ? SizeofResource(me, r) : 0;
+    if (!hd || sz < 8 || hd[0] == 0 || hd[1] == 0 || hd[0] > 4096 || hd[1] > 4096 || sz != 8 + hd[0] * hd[1] * 4) {
+        Log("tune: logo: not found in the DLL"); return nullptr;
+    }
+    ImTextureData* t = IM_NEW(ImTextureData)();
+    t->Create(ImTextureFormat_RGBA32, (int)hd[0], (int)hd[1]);
+    memcpy(t->Pixels, hd + 2, (size_t)hd[0] * hd[1] * 4);
+    ImGui::RegisterUserTexture(t);
+    g_logo = t;
+    Log("tune: logo %ux%u handed to the game's renderer", hd[0], hd[1]);
+    return t;
+}
+// the colours while the tuning menu draws: silver ink, electric blue for what changed, near-black ground
+struct ZTheme {
+    ImU32 ink = kInk, red = kRed, muted = kMuted, top = kPaperTop, bot = kPaperBot, paper = kPaper, rule = kRule;
+    ZTheme() {
+        kInk = IM_COL32(220, 228, 238, 255); kRed = IM_COL32(40, 150, 255, 255); kMuted = IM_COL32(128, 150, 182, 255);
+        kPaperTop = IM_COL32(22, 30, 46, 255); kPaperBot = IM_COL32(6, 8, 14, 255);
+        kPaper = IM_COL32(8, 11, 18, 255); kRule = IM_COL32(36, 120, 235, 255);
+        const ImVec4 ink = ImGui::ColorConvertU32ToFloat4(kInk);
+        ImGui::PushStyleColor(ImGuiCol_Text, ink);
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImGui::ColorConvertU32ToFloat4(kMuted));
+        ImGui::PushStyleColor(ImGuiCol_Border, ink);
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(1, 1, 1, 0.04f));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.16f, 0.59f, 1.0f, 0.45f));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.16f, 0.59f, 1.0f, 0.70f));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.16f, 0.59f, 1.0f, 0.90f));
+    }
+    bool on = true;
+    void Off() {
+        if (!on) return;
+        on = false;
+        ImGui::PopStyleColor(7);
+        kInk = ink; kRed = red; kMuted = muted; kPaperTop = top; kPaperBot = bot; kPaper = paper; kRule = rule;
+    }
+    ~ZTheme() { Off(); }
+};
+// the sheet: a dark steel panel with a blue glow round its edge
+void ZPanel(ImDrawList* dl, ImVec2 a, ImVec2 b) {
+    const float k = S();
+    for (int i = 6; i >= 1; --i) {                      // the glow outside
+        float o = i * 2.0f * k;
+        dl->AddRect(ImVec2(a.x - o, a.y - o), ImVec2(b.x + o, b.y + o), IM_COL32(30, 140, 255, 10 + (6 - i) * 7), 6 * k, 0, 2.0f * k);
+    }
+    dl->AddRectFilledMultiColor(a, b, kPaperTop, kPaperTop, kPaperBot, kPaperBot);
+    float step = 4.0f * k;                              // faint brushed-steel lines
+    for (float y = a.y + step; y < b.y - 2; y += step)
+        dl->AddLine(ImVec2(a.x, std::floor(y) + 0.5f), ImVec2(b.x, std::floor(y) + 0.5f), IM_COL32(255, 255, 255, 5));
+    dl->AddRect(a, b, IM_COL32(40, 150, 255, 255), 0, 0, Px(2.5f));                                   // blue edge
+    dl->AddRect(ImVec2(a.x + 4 * k, a.y + 4 * k), ImVec2(b.x - 4 * k, b.y - 4 * k), IM_COL32(200, 210, 225, 50), 0, 0, Px(1.0f));   // silver inner line
+}
+
+bool g_tuneOpen = false;
+int g_tuneTab = 0, g_pileMat = 0, g_pileSize = 1;
+char g_tuneKey[16] = "Ins";
+char g_tuneNote[160] = ""; ULONGLONG g_tuneNoteAt = 0;
+ImVec2 g_tunePos(-1, -1);
+void TuneNote(const char* t) { snprintf(g_tuneNote, sizeof g_tuneNote, "%s", t); g_tuneNoteAt = GetTickCount64(); }
+
+// one "POWER  -  [====120%====]  +" control, `w` wide; returns the new value. Quick to set:
+//   drag or click on the bar, roll the mouse wheel over it, hold - or + (it repeats), Shift = 25% steps,
+//   right-click the bar = 100%
+int Gauge(const char* label, const char* id, int v, float w, float bh) {
+    const float k = S();
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::PushID(id);
+    int out = v;
+    const int step = io.KeyShift ? 25 : mytune::kStep;
+    const float lw = std::floor(50 * k), bw = std::floor(24 * k), gap = std::floor(3 * k);
+    ImVec2 q = ImGui::GetCursorScreenPos();
+    { Font f(fLabel, kSmall); dl->AddText(ImVec2(q.x, q.y + std::floor((bh - ImGui::GetTextLineHeight()) * 0.5f)), kMuted, label); }
+    ImGui::SetCursorScreenPos(ImVec2(q.x + lw, q.y));
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    if (Button("-", ImVec2(bw, 0), false, kCaps, bh)) out = v - step;
+    ImGui::PopItemFlag();
+    ImGui::SameLine(0, gap);
+    // the bar: 25% at its left end, 400% at its right, a mark at 100%
+    const float barW = std::fmax(40 * k, w - lw - 2 * bw - 2 * gap);
+    ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + barW, a.y + bh);
+    ImGui::InvisibleButton("bar", ImVec2(barW, bh));
+    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    const float span = float(mytune::kMax - mytune::kMin);
+    if (act) {
+        float t = (io.MousePos.x - a.x) / barW; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        out = mytune::kMin + int(std::lround(t * span / mytune::kStep)) * mytune::kStep;
+    }
+    if (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) out = 100;
+    {
+        bool own = ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);       // the wheel sets the bar, not the list's scroll
+        own = ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelX) || own;     // (Shift turns the wheel sideways)
+        const float wh = io.MouseWheel != 0 ? io.MouseWheel : io.MouseWheelH;
+        if (own && hov && wh != 0) out = v + (wh > 0 ? step : -step);
+    }
+    {
+        const float t = float(v - mytune::kMin) / span;
+        const ImU32 c = v == 100 ? kInk : kRed;
+        dl->AddRectFilled(a, b, Col(kInk, hov || act ? 0.10f : 0.04f));
+        dl->AddRectFilled(a, ImVec2(a.x + std::floor(barW * t), b.y), Col(c, act ? 0.42f : 0.28f));
+        Frame(dl, a, b, Px(2.0f), kInk);
+        const float x100 = std::floor(a.x + barW * (100 - mytune::kMin) / span);
+        dl->AddLine(ImVec2(x100, a.y + 2 * k), ImVec2(x100, b.y - 2 * k), Col(kInk, 0.55f), Px(2.0f));
+        char tx[16]; snprintf(tx, sizeof tx, "%d%%", v);
+        Font f(fMonoBold, kMono);
+        ImVec2 ts = ImGui::CalcTextSize(tx);
+        dl->AddText(ImVec2(a.x + std::floor((barW - ts.x) * 0.5f), a.y + std::floor((bh - ts.y) * 0.5f)), c, tx);
+    }
+    if (hov && !act) {
+        Font f(fLabel, kSmall);
+        ImGui::SetTooltip("Drag or click on the bar, or roll the mouse wheel over it.\nHold - or + to keep going. Shift: 25%% steps.\nRight-click: back to 100%%.");
+    }
+    ImGui::SameLine(0, gap);
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    if (Button("+", ImVec2(bw, 0), false, kCaps, bh)) out = v + step;
+    ImGui::PopItemFlag();
+    ImGui::PopID();
+    if (out < mytune::kMin) out = mytune::kMin;
+    if (out > mytune::kMax) out = mytune::kMax;
+    return out;
+}
+// one machine type: its name and presets (power and speed together), then a bar each for power and speed
+void TuneRow(std::uintptr_t site, const mytune::Type& t, bool mine) {
+    const float k = S();
+    ImDrawList* cl = ImGui::GetWindowDrawList();
+    ImGui::PushID(t.key.c_str());
+    mytune::Pct p = mytune::Get(t.key);
+    ImVec2 at = ImGui::GetCursorScreenPos(); float full = ImGui::GetContentRegionAvail().x, rh = RowH(), bh = std::floor(24 * k);
+    // presets at the right of the name line: both power and speed at once (100% is the reset)
+    static const int kPresets[] = { 50, 100, 150, 200, 400 };
+    const int nPre = int(sizeof kPresets / sizeof kPresets[0]);
+    const float pbw = std::floor(42 * k), pg = std::floor(3 * k), pbh = std::floor(20 * k);
+    const float px = at.x + full - nPre * pbw - (nPre - 1) * pg;
+    {
+        Font f(mine ? fBold : fLabel, kLabel);
+        ImVec2 ts = ImGui::CalcTextSize(t.display.c_str());
+        cl->AddText(ImVec2(at.x, at.y + (rh - ts.y) * 0.5f), kInk, t.display.c_str());
+        const char* tag = t.kind == 2 ? "AT GAME START" : t.live ? "LIVE" : "ON SITE RELOAD";
+        Font g(fBold, kCaps * 0.70f);
+        ImVec2 tt = ImGui::CalcTextSize(tag);
+        float tx = at.x + ts.x + 10 * k, ty = at.y + std::floor((rh - tt.y - 4 * k) * 0.5f);
+        if (tx + tt.x + 8 * k < px - 8 * k) {
+            cl->AddRectFilled(ImVec2(tx, ty), ImVec2(tx + tt.x + 8 * k, ty + tt.y + 4 * k), Col(t.live ? kRed : kInk, 0.75f));
+            cl->AddText(ImVec2(tx + 4 * k, ty + 2 * k), kPaper, tag);
+        }
+    }
+    if (ImGui::IsMouseHoveringRect(at, ImVec2(px - 8 * k, at.y + rh))) {
+        Font f(fLabel, kSmall);
+        ImGui::SetTooltip(t.kind == 2 ? "A game-format mod: the game reads its file at start. Restart the game after a change." :
+                          t.live ? "Changes count at once on this site (and are kept for the next one)." :
+                                   "Changes count the next time a site loads this machine (go to the menu and load the site again).");
+    }
+    int preset = -1;
+    ImGui::SetCursorScreenPos(ImVec2(px, at.y + std::floor((rh - pbh) * 0.5f)));
+    for (int i = 0; i < nPre; i++) {
+        if (i) ImGui::SameLine(0, pg);
+        ImGui::PushID(400 + i);
+        char l[8]; snprintf(l, sizeof l, "%d%%", kPresets[i]);
+        const bool sel = p.power == kPresets[i] && p.speed == kPresets[i];
+        if (Button(l, ImVec2(pbw, 0), sel, kCaps * 0.72f, pbh)) preset = kPresets[i];
+        if (ImGui::IsItemHovered()) {
+            Font f(fLabel, kSmall);
+            if (kPresets[i] == 100) ImGui::SetTooltip("Power and speed back to 100%% (as made)");
+            else ImGui::SetTooltip("Power and speed both %d%%", kPresets[i]);
+        }
+        ImGui::PopID();
+    }
+    // the two bars on one line: POWER - [bar] +   SPEED - [bar] +
+    const float gap = std::floor(16 * k), indent = std::floor(8 * k);
+    const float half = std::floor((full - indent - gap) * 0.5f);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + indent, at.y + rh));
+    int pw = Gauge("POWER", "p", p.power, half, bh);
+    ImGui::SameLine(0, gap);
+    int sp = Gauge("SPEED", "s", p.speed, half, bh);
+    if (preset > 0) { pw = preset; sp = preset; }
+    if (pw != p.power || sp != p.speed) {
+        mytune::Set(t.key, { pw, sp }, site);
+        char n[160];
+        snprintf(n, sizeof n, "%s: power %d%%, speed %d%%%s", t.display.c_str(), pw, sp,
+                 t.kind == 2 ? " (restart the game)" : t.live ? "" : " (load the site again)");
+        TuneNote(n);
+    }
+    ImGui::Dummy(ImVec2(full, 8 * k));
+    ImGui::PopID();
+}
+void TuneSheet(std::uintptr_t site) {
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 disp = io.DisplaySize;
+    const float k = g_k, clipRoom = 26.0f * k;
+    const float w = std::fmin(560.0f * k, disp.x - 20), h = std::fmin(800.0f * k, disp.y * 0.92f);
+    if (g_tunePos.x < 0) g_tunePos = ImVec2(std::floor(40 * k), std::floor(70 * k));
+    ImGui::SetNextWindowPos(g_tunePos, ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
+    const ImGuiWindowFlags fl = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
+    if (!ImGui::Begin("##mytuning", nullptr, fl)) { ImGui::End(); return; }
+    ZTheme theme;                                       // ZLock's colours until the sheet is done (off before End)
+    ImVec2 pos = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
+    ImVec2 fix(pos.x < 0 ? 0 : pos.x + sz.x > disp.x ? disp.x - sz.x : pos.x, pos.y < clipRoom ? clipRoom : pos.y + sz.y > disp.y ? disp.y - sz.y : pos.y);
+    if (fix.x != pos.x || fix.y != pos.y) ImGui::SetWindowPos(fix);
+    g_tunePos = fix;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+    dl->PushClipRectFullScreen();
+    ZPanel(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y));
+    dl->PopClipRect();
+
+    ImGui::Dummy(ImVec2(0, 2 * k));
+    if (ImTextureData* logo = Logo()) {                 // the ZLock logo across the top, then the menu's name under it
+        float full = ImGui::GetContentRegionAvail().x, lw = std::fmin(full - 60 * k, 420 * k);
+        float lh = std::floor(lw * logo->Height / (float)logo->Width);
+        ImVec2 p = ImGui::GetCursorScreenPos(), a(std::floor(p.x + (full - lw) * 0.5f), p.y);
+        if (logo->Status == ImTextureStatus_OK) dl->AddImage(logo->GetTexRef(), a, ImVec2(a.x + lw, a.y + lh));
+        ImGui::Dummy(ImVec2(full, lh));
+        Font f(fBlack, kCaps * 1.05f);
+        const char* t = "M Y   T U N I N G";
+        ImVec2 ts = ImGui::CalcTextSize(t), q = ImGui::GetCursorScreenPos();
+        dl->AddText(ImVec2(std::floor(q.x + (full - ts.x) * 0.5f), q.y), kRed, t);
+        ImGui::Dummy(ImVec2(full, ts.y + 2 * k));
+    } else { Font f(fBlack, kTitle); ImGui::TextUnformatted("MY TUNING"); }
+    {
+        ImVec2 back = ImGui::GetCursorScreenPos();
+        float c = 22 * k;
+        ImVec2 a(wp.x + ws.x - ImGui::GetStyle().WindowPadding.x - c, wp.y + ImGui::GetStyle().WindowPadding.y + 8 * k);
+        ImGui::SetCursorScreenPos(a);
+        if (ImGui::InvisibleButton("##close", ImVec2(c, c))) g_tuneOpen = false;
+        bool hov = ImGui::IsItemHovered();
+        if (hov) { Font f(fLabel, kSmall); ImGui::SetTooltip("Put the menu away (%s brings it back)", g_tuneKey); }
+        float in = hov ? 2 * k : 3.5f * k;
+        dl->AddLine(ImVec2(a.x + in, a.y + in), ImVec2(a.x + c - in, a.y + c - in), kRed, 4.2f * k);
+        dl->AddLine(ImVec2(a.x + c - in, a.y + in), ImVec2(a.x + in, a.y + c - in), kRed, 4.2f * k);
+        ImGui::SetCursorScreenPos(back);
+    }
+    {
+        ImVec2 p = ImGui::GetCursorScreenPos(); float full = ImGui::GetContentRegionAvail().x, t = float(int(3 * k + 0.5f));
+        const ImU32 deep = IM_COL32(10, 70, 200, 255);   // a blue bar, bright in the middle
+        dl->AddRectFilledMultiColor(p, ImVec2(p.x + full * 0.5f, p.y + t), deep, kRed, kRed, deep);
+        dl->AddRectFilledMultiColor(ImVec2(p.x + full * 0.5f, p.y), ImVec2(p.x + full, p.y + t), kRed, deep, deep, kRed);
+        ImGui::Dummy(ImVec2(full, t + 3 * k));
+    }
+    Dim(site ? "IN A SITE" : "NOT IN A SITE \xC2\xB7 LOAD ONE TO USE IT");
+    ImGui::Dummy(ImVec2(0, 3 * k));
+    {
+        const char* tabs[] = { "Machines", "Deliveries" };
+        float gap = 5 * k, full = ImGui::GetContentRegionAvail().x, bw = std::floor((full - gap) / 2);
+        for (int i = 0; i < 2; i++) {
+            if (i) ImGui::SameLine(0, gap);
+            ImGui::PushID(100 + i);
+            if (Button(tabs[i], ImVec2(i == 1 ? full - bw - gap : bw, 0), g_tuneTab == i)) g_tuneTab = i;
+            ImGui::PopID();
+        }
+    }
+    float footer = 2 * ImGui::GetTextLineHeightWithSpacing() + 34 * k;
+    ImGui::Dummy(ImVec2(0, 2 * k));
+    ImGui::BeginChild("##tunerows", ImVec2(0, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    if (g_tuneTab == 0) {
+        const std::vector<mytune::Type> types = mytune::Types(site);
+        // the machine you are in first
+        mytune::Type mine; bool have = false;
+        if (site) if (const MLApi* api = ModLoaderApi(3)) {
+            char nm[96];
+            std::uintptr_t m = api->Controlled(site);
+            if (m && api->MachineName(m, nm, sizeof nm)) have = mytune::TypeOfMachine(nm, site, mine);
+        }
+        Sub("The machine you are in");
+        if (have) TuneRow(site, mine, true); else Dim("Sit in a machine to see it here.");
+        const char* heads[] = { "The game's machines", "Your catalog mods", "Game-format mods" };
+        for (int kind = 0; kind < 3; kind++) {
+            bool any = false;
+            for (auto& t : types) if (t.kind == kind && !(have && t.key == mine.key)) any = true;
+            if (!any) continue;
+            Sub(heads[kind]);
+            for (auto& t : types) if (t.kind == kind && !(have && t.key == mine.key)) TuneRow(site, t, false);
+        }
+        ImGui::Dummy(ImVec2(0, 4 * k));
+        Dim("Drag a bar, or roll the mouse wheel over it. Hold - or + to keep going.");
+        Dim("Shift: 25% steps. Right-click a bar: back to 100%. The % buttons set both.");
+        Dim("Power also scales pushing force (rimpull) and truck engine torque.");
+        Dim("Speed is the top speed. 100% is the machine as it was made.");
+    } else {
+        const char* mats[] = { "Sand", "Gravel" };
+        const char* matIds[] = { "sand", "gravel" };
+        const char* sizes[] = { "Small", "Medium", "Large" };
+        const double vols[] = { 8, 25, 60 };
+        const char* sizeTips[] = { "About 8 m\xC2\xB3: a truck load", "About 25 m\xC2\xB3", "About 60 m\xC2\xB3: a big heap" };
+        Sub("Material");
+        {
+            float gap = 5 * k, full = ImGui::GetContentRegionAvail().x, bw = std::floor((full - gap) / 2);
+            for (int i = 0; i < 2; i++) {
+                if (i) ImGui::SameLine(0, gap);
+                ImGui::PushID(200 + i);
+                if (Button(mats[i], ImVec2(i == 1 ? full - bw - gap : bw, 0), g_pileMat == i)) g_pileMat = i;
+                ImGui::PopID();
+            }
+        }
+        Sub("Size");
+        {
+            float gap = 5 * k, full = ImGui::GetContentRegionAvail().x, bw = std::floor((full - gap * 2) / 3);
+            for (int i = 0; i < 3; i++) {
+                if (i) ImGui::SameLine(0, gap);
+                ImGui::PushID(300 + i);
+                if (Button(sizes[i], ImVec2(i == 2 ? full - (bw + gap) * 2 : bw, 0), g_pileSize == i)) g_pileSize = i;
+                if (ImGui::IsItemHovered()) { Font f(fLabel, kSmall); ImGui::SetTooltip("%s", sizeTips[i]); }
+                ImGui::PopID();
+            }
+        }
+        ImGui::Dummy(ImVec2(0, 10 * k));
+        {
+            char t[64]; snprintf(t, sizeof t, "Deliver %s %s", sizes[g_pileSize], mats[g_pileMat]);
+            float full = ImGui::GetContentRegionAvail().x;
+            if (!site) ImGui::BeginDisabled();
+            if (Button(t, ImVec2(full, 0), false, kCaps, std::floor(36 * k)) && site) {
+                // where you are and which way you face (the machine you sit in, or you on foot)
+                double x = 0, z = 0; float yaw = 0; bool seated = false;
+                float figRot = -999, figHead = -999;
+                const bool known = kit::bring::Facing(site, x, z, yaw, seated, &figRot, &figHead);
+                // seated, your figure in the seat faces the machine's right side (tested: piles landed on the right of
+                // a D11 and the Liebherr): the machine's front is a quarter turn to its left (the world is y up, right-handed)
+                if (seated) yaw += 1.5707963f;
+                const double from[4] = { x, z, std::sin((double)yaw), std::cos((double)yaw) };
+                {
+                    char nm[96] = "?"; int kind = -1;
+                    if (const MLApi* api = ModLoaderApi(3)) {
+                        std::uintptr_t m = api->Controlled(site);
+                        if (m) api->MachineName(m, nm, sizeof nm);
+                        mytune::Type t; if (mytune::TypeOfMachine(nm, site, t)) kind = t.kind;
+                    }
+                    if (known) Log("tune: pile: %s %s (type kind %d) at (%.1f, %.1f), heading %.0f deg (seat figure: rotation %.0f, heading %.0f), pile toward (%.2f, %.2f)",
+                                   seated ? "seated in" : "on foot as", nm, kind, x, z, yaw * 57.2958, figRot * 57.2958, figHead * 57.2958, from[2], from[3]);
+                    else Log("tune: pile: where you face is not known: the camera's way is tried");
+                }
+                char msg[160];
+                luau::Pile(site, matIds[g_pileMat], vols[g_pileSize], seated ? 7.0 : 3.0, known ? from : nullptr, msg, sizeof msg);
+                TuneNote(msg);
+            }
+            if (!site) ImGui::EndDisabled();
+        }
+        ImGui::Dummy(ImVec2(0, 8 * k));
+        Dim("The pile is dropped in front of you (or of the machine you sit in).");
+        Dim("It is ground of that material: dig it, load it and push it like any heap.");
+        Dim("Free. Only the host can have piles delivered in a game with others.");
+    }
+    ImGui::EndChild();
+    {
+        ImVec2 p = ImGui::GetCursorScreenPos(); float full = ImGui::GetContentRegionAvail().x;
+        ImGui::Dummy(ImVec2(full, 2 * k));
+        {
+            Font f(fMono, kMono * 0.92f);
+            const float y0 = ImGui::GetCursorPosY(), two = 2 * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y;
+            if (g_tuneNoteAt && GetTickCount64() - g_tuneNoteAt < 6000) WordWrap(g_tuneNote, full);
+            ImGui::SetCursorPosY(y0 + two);
+        }
+        p = ImGui::GetCursorScreenPos();
+        dl->AddRectFilled(ImVec2(p.x, p.y + 2 * k), ImVec2(p.x + full, p.y + 2 * k + (k < 1.25f ? 1.0f : 2.0f)), kRule);
+        ImGui::Dummy(ImVec2(full, 6 * k));
+        char foot[96]; snprintf(foot, sizeof foot, "My tuning \xC2\xB7 %s puts it away", g_tuneKey);
+        Dim(foot);
+    }
+    theme.Off();
+    ImGui::End();
+}
+
 // a value on an inked bar: label, the bar, the value in typewriter
 void Gauge(const char* label, float frac, const char* val, ImU32 fill, float valueW = 84) {
     const float k = S();
@@ -797,6 +1176,20 @@ void FrameImpl(std::uintptr_t site) {
     bool down = fg && (!g_light || g_lightSheet) && cfg::Held(spawnKey);
     if (down && !last) g_spawnerOpen ^= 1;
     last = down;
+    {                                                      // my-loader: the tuning menu's key
+        static bool lastT = false;
+        cfg::Hotkey tk = cfg::Key("mod_loader", "tuning menu");
+        snprintf(g_tuneKey, sizeof g_tuneKey, "%s", cfg::Name(tk).c_str());
+        bool dt = fg && (!g_light || g_lightSheet) && cfg::Held(tk);
+        if (dt && !lastT) {
+            g_tuneOpen = !g_tuneOpen;
+            if (const MLApi* api = ModLoaderApi(3)) api->FreeMouse("my tuning", g_tuneOpen ? 1 : 0);
+        }
+        lastT = dt;
+        static bool wasOpen = false;
+        if (wasOpen && !g_tuneOpen) if (const MLApi* api = ModLoaderApi(3)) api->FreeMouse("my tuning", 0);
+        wasOpen = g_tuneOpen;
+    }
     {                                                      // scripts' loader.spawn (luau_bridge.cpp)
         char item[64]; bool station = false; float mv[4];
         while (site && luau::TakeSpawn(item, sizeof item, &station, mv)) {
@@ -827,7 +1220,7 @@ void FrameImpl(std::uintptr_t site) {
     int nmarks = ctx0 ? luau::Markers(marks, 32, ctx0->IO.DisplaySize.x, ctx0->IO.DisplaySize.y) : 0;
     static luau::GaugeOut gauges[12];
     int ngauges = luau::Gauges(gauges, 12);               // scripts' loader.gauge bars
-    if (!g_spawnerOpen && !toast && !ncards && !mods && !insp && !nshows && !nmarks && !ngauges) return;
+    if (!g_spawnerOpen && !g_tuneOpen && !toast && !ncards && !mods && !insp && !nshows && !nmarks && !ngauges) return;
     ImGuiContext* ctx = *(ImGuiContext**)(g_ib + kGImGui);
     if (!ctx || !ctx->WithinFrameScope) return;
     ImGui::SetCurrentContext(ctx);
@@ -860,6 +1253,7 @@ void FrameImpl(std::uintptr_t site) {
     if (mods) ml::Frame(site);                             // code mods draw here (their own windows, in this style)
     if (ncards) Cards(cards, ncards);
     if (g_spawnerOpen) Sheet(site);
+    if (g_tuneOpen) TuneSheet(site);
     if (toast) Toast();
     if (nshows) {                                          // scripts' lines: a slip on the left, the paper look
         ImDrawList* dl = ImGui::GetForegroundDrawList();

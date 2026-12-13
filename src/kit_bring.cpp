@@ -1063,6 +1063,33 @@ bool kit::bring::Where(std::uintptr_t site, double& x, double& z, std::uintptr_t
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+// my-loader tuning menu: where you are and which way you face (x = sin yaw, z = cos yaw), seated or on foot
+// Seated, Rot (a figure's rotation routine) does not read a machine (it gave 0 for every machine): the yaw is taken
+// from your figure in the seat instead, which the game turns with the machine (diag: both are returned)
+bool kit::bring::Facing(std::uintptr_t site, double& x, double& z, float& yaw, bool& seated, float* figRot, float* figHeading) {
+    if (!kbr::g_ok || !site) return false;
+    __try {
+        kbr::Ref r;
+        if (!kbr::GetRef(site, r)) return false;
+        x = r.x; z = r.z; yaw = r.yaw; seated = r.seated;
+        if (r.seated) {
+            using namespace kbr;
+            int64_t n = (int64_t)At<int32_t>(site + B->player) + At<int64_t>(site + B->walkers);
+            uintptr_t w = n >= 0 && (uint64_t)n < Count(site) ? Mach(site, (uint64_t)n) : 0;
+            if (w) {
+                alignas(16) float q[4] = { 0, 0, 0, 0 };
+                Rot(q, w);
+                float fx = 2 * (q[0] * q[2] + q[3] * q[1]), fz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]);
+                float qy = (fx * fx + fz * fz > 1e-6f) ? std::atan2(fx, fz) : 0.0f;
+                float hd = At<float>(w + B->heading);
+                if (figRot) *figRot = qy;
+                if (figHeading) *figHeading = hd;
+                if (std::isfinite(qy) && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] > 0.5f) yaw = qy;
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 void kit::bring::Tick(std::uintptr_t site) {
     if (!kbr::g_ok || !site) return;
     __try { kbr::TickBody(site); } __except (EXCEPTION_EXECUTE_HANDLER) {}

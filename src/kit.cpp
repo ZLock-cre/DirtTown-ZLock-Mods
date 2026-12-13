@@ -329,6 +329,17 @@ bool Skipped(const std::string& rel, bool topLevel) {   // files of a kit mod th
 
 }  // namespace
 
+bool ReadGameFile(const std::string& rel, std::string& out) {
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static Pack* pack = nullptr;
+    static bool tried = false;
+    AcquireSRWLockExclusive(&lock);
+    if (!tried && !g_game.empty()) { tried = true; pack = new Pack; if (!pack->Open(KIT_PACK_PATH(g_game))) { delete pack; pack = nullptr; } }
+    bool ok = pack && pack->Read(Lower(rel), out);
+    ReleaseSRWLockExclusive(&lock);
+    return ok;
+}
+
 const SpawnerReplacement* FindSpawnerReplacement(const char* id) {
     const auto found = g_spawnerReplacements.find(id);
     return found == g_spawnerReplacements.end() ? nullptr : &found->second;

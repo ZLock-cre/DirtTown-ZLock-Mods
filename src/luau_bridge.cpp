@@ -1520,6 +1520,81 @@ int RemoveNow(std::uintptr_t site, const char* name) {
     }
     return 0;
 }
+// ---- my-loader tuning menu: a heap of sand or gravel delivered in front of the player
+namespace {
+bool MaterialNameOf(std::uintptr_t m, int id, char* name, int n) {   // the game's own id -> name (as terrain.material)
+    struct GStr { char* p; std::uint64_t len; char buf[16]; };
+    alignas(16) GStr s{};
+    name[0] = 0;
+    __try {
+        if (!*(std::uintptr_t*)(m + g_tf.nmCheck)) return false;
+        int key = id;
+        using NmFn = void (*)(GStr*, void*, int*);
+        (*(NmFn*)(m + g_tf.nmCall))(&s, (void*)(m + g_tf.nmStore), &key);
+        if (!s.p || s.len >= 64) return false;
+        snprintf(name, (size_t)n, "%.*s", (int)s.len, s.p);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    return name[0] != 0;
+}
+int MaterialId(const char* want) {
+    static std::map<std::string, int> known;
+    auto it = known.find(want);
+    if (it != known.end()) return it->second;
+    std::uintptr_t m = GroundCarrier();
+    if (!m) return -2;
+    char nm[64];
+    for (int id = 0; id < 128; id++)
+        if (MaterialNameOf(m, id, nm, sizeof nm)) {
+            known[nm] = id;
+            if (!strcmp(nm, want)) { Log("tune: pile: material %s is id %d", want, id); return id; }
+        }
+    return -1;
+}
+bool Forward(std::uintptr_t site, double* fx, double* fz) {      // the camera's look, flat on the ground
+    if (!CamFind(site)) return false;
+    float f[3];
+    __try { memcpy(f, (void*)(site + g_camOff + 0x20), sizeof f); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    double l = std::sqrt((double)f[0] * f[0] + (double)f[2] * f[2]);
+    if (l < 0.2) return false;
+    *fx = f[0] / l; *fz = f[2] / l;
+    return true;
+}
+}  // namespace
+
+bool Pile(std::uintptr_t site, const char* material, double volume, double ahead, const double* from, char* msg, int n) {
+    msg[0] = 0;
+    if (!site || !g_api) { snprintf(msg, (size_t)n, "Load a site first"); return false; }
+    if (GuestRefused("pile delivery")) { snprintf(msg, (size_t)n, "Only the host can have piles delivered"); return false; }
+    if (!g_getCell || !g_setCell) { snprintf(msg, (size_t)n, "Piles are off: the ground edits were not found (see modloader.log)"); return false; }
+    const int id = MaterialId(material);
+    if (id < 0) {
+        snprintf(msg, (size_t)n, id == -2 ? "No machine on the site can read the ground yet: try again in a moment" : "The game has no material called %s", material);
+        return false;
+    }
+    // from = { x, z, forward x, forward z } (where you are and which way you face), else the camera's way
+    double p[3] = { 0, 0, 0 }, fx = 0, fz = 1;
+    if (from) { p[0] = from[0]; p[2] = from[1]; fx = from[2]; fz = from[3]; }
+    else {
+        if (!g_api->PlayerPos(site, p)) { snprintf(msg, (size_t)n, "Where you are is not known"); return false; }
+        if (!Forward(site, &fx, &fz)) Log("tune: pile: the camera's direction was not found: the pile goes north of you");
+    }
+    // a cone at about 30 degrees: V = pi R^2 H / 3 with H = R tan 30
+    const double tanA = 0.577;
+    double R = std::cbrt(3.0 * volume / (3.14159265 * tanA));
+    if (R > 10) R = 10;
+    if (R < 1.2) R = 1.2;
+    const double H = R * tanA * 1.22;                     // the stacked fills' soft edges make ~82% of a cone
+    const double d = ahead + R;                           // the heap's middle, its near edge `ahead` metres out
+    const double x = p[0] + fx * d, z = p[2] + fz * d;
+    const int layers = 8;
+    double got = 0;
+    for (int i = 0; i < layers; i++) got += EditGround(x, z, R * (1.0 - (double)i / layers), H / layers, Shape::Fill, id);
+    Log("tune: pile of %s (id %d): %.1f m3 asked, %.1f m3 made at (%.1f, %.1f), radius %.1f m, %.1f m high", material, id, volume, got, x, z, R, H);
+    if (got <= 0.01) { snprintf(msg, (size_t)n, "The pile could not be made (the game's log may say why)"); return false; }
+    snprintf(msg, (size_t)n, "%c%s pile delivered: about %.0f m\xC2\xB3, %.0f m ahead", (char)toupper((unsigned char)material[0]), material + 1, got, d);
+    return true;
+}
+
 bool TakeSpawn(char* item, int n, bool* station, float* move) {
     if (!g_spawnCsInit) return false;
     EnterCriticalSection(&g_spawnCs);

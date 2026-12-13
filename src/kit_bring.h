@@ -20,6 +20,7 @@ std::uint32_t Catalog(const std::uint8_t** rows, std::uint32_t* stock);
 void Tick(std::uintptr_t site);
 // where you are: the driven machine's position (driven = that machine) or the figure's on foot (driven = 0)
 bool Where(std::uintptr_t site, double& x, double& z, std::uintptr_t& driven);
+bool Facing(std::uintptr_t site, double& x, double& z, float& yaw, bool& seated, float* figRot = nullptr, float* figHeading = nullptr);   // my-loader: x = sin yaw, z = cos yaw
 bool FigureCentre(std::uintptr_t figure, double xyz[3]);   // a person on foot: the game's own routine for its centre
 // how many machines the site has (UINT64_MAX when this cannot tell): the spawner counts before and after an order
 std::uint64_t Machines(std::uintptr_t site);

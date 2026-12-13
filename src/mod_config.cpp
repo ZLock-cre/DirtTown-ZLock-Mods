@@ -45,6 +45,7 @@ const char* const kKeyHelp =
 std::vector<FileDef> g_files = {
     { "mod_loader", "Mod loader settings", {
         { "spawner menu", "F10", "Opens and closes the spawner: every machine, attachment and trailer, the mods' ones first." },
+        { "tuning menu", "Insert", "Opens and closes My tuning (my loader): power and speed of each machine type, and sand or gravel piles delivered to you." },
         { "modder mode", "false", "false: the loader only loads and runs mods, nothing else on screen. true: turns on the tools for mod makers below (the inspector and hot reload). Players leave this false. See docs/MODDER_MODE.md. Restart the game after changing it." },
         { "inspector key", "Ctrl+F6", "Only with modder mode = true: opens and closes the inspector, the site's machines and their memory, live. See docs/INSPECTOR.md." },
         { "strict game versions", "false", "false: mods made for another version of Dirt Town load anyway, on trial; one that stops the game is turned off by itself the next start. true: they are not loaded at all." },

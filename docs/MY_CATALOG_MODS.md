@@ -15,6 +15,8 @@ game's machine types). The other kind is a mod in **the game's own format**, wit
 Liebherr R 9350 from Nexus Mods: see [section 8](#8-mods-in-the-games-own-format-like-the-liebherr-r-9350). Both
 kinds work side by side. Mods that change the game's settings instead of adding a machine, like Real Soil, are in
 [section 9](#9-settings-mods-site-edits-like-real-soil).
+The loader's own **My tuning** menu (Insert: power and speed of each machine, sand and gravel piles) is in
+[section 10](#10-my-tuning-menu-power-speed-and-piles).
 
 ---
 
@@ -538,3 +540,61 @@ The extra solver passes cost a little CPU while dirt moves: `valley.3` ran at ab
 | `data.pack could not be read: site edits and catalog entries are not applied` | the loader couldn't open the game's data: check the game install (Steam → Verify) |
 | `could not write ...\.cache\...` | the `mods\.cache` folder can't be written: close anything that has it open |
 | no `kit mod <name>` line at all | `mod.toml` was not read: look for `mod.toml not read` and the line it names |
+
+---
+
+## 10. My tuning menu: power, speed and piles
+
+My loader has a menu of its own, **My tuning**, with the ZLock logo at the top. **Insert** opens and closes it (change
+the key with `tuning menu = ...` in `Dirt Town\mod_configs\mod_loader.ini`, with the game closed). It has two tabs.
+Tested 2026-12-12 on `valley.3`: live power changes on the D11 felt at once, piles landed in front on foot and in the
+D11 and the Liebherr, and the site saved and exited cleanly.
+
+### Machines: power and speed
+
+Every machine type is listed: the machine you are sitting in first, then the game's machines, your catalog mods and
+the game-format mods. Each has a **POWER** and a **SPEED** bar, from 25% to 400% (100% is the machine as it was made).
+
+| to... | do this |
+|---|---|
+| set a value | drag along the bar, or click where you want it (5% steps) |
+| nudge it | roll the mouse wheel over the bar, or hold **-** or **+** (it keeps going) |
+| move faster | hold **Shift** with any of the above: 25% steps |
+| put one back | right-click the bar: 100% |
+| set both at once | the **50% 100% 150% 200% 400%** buttons on the machine's name line (100% is the reset) |
+
+- **Power** scales the engine power, the pushing force (rimpull) and a truck's engine torque. **Speed** scales the top
+  speed. The changes are made in the machine's spec file as the game reads it; the game's files are never changed.
+- One setting is for every machine of that type: all the game's dozers change together, while your D11 has its own.
+- The tag by each name says when a change counts:
+
+| tag | when it counts |
+|---|---|
+| **LIVE** | at once, on the site you are in (the loader writes the new figures into the loaded spec) |
+| **ON SITE RELOAD** | the next time a site loads that machine: go to the main menu and load the site again |
+| **AT GAME START** | game-format mods (the Liebherr, the graders): the game reads their files only at start, so restart it |
+
+The settings are kept in `Dirt Town\mods\my_tuning.ini`, one line per type (`<spec file> = <power %> <speed %>`).
+You may edit it with the game closed; delete a line (or the file) to put that type back to 100%.
+
+### Deliveries: sand and gravel piles
+
+Pick **Sand** or **Gravel** and a size (**Small** about 8 m³, **Medium** 25 m³, **Large** 60 m³), then **Deliver**.
+The pile is made in front of you (on foot, about 3 m ahead; seated, about 7 m in front of the machine) as real ground
+of that material: dig it, load it and push it like any heap. It is free. Press Deliver again in the same spot and the
+pile grows. In a game with others only the host can have piles delivered.
+
+### Checking it worked
+
+| in `modloader.log` | what it means |
+|---|---|
+| `tune: live machines/dozer.toml: 390000 at +0xD8, ...` | the loader found that type's figures in the loaded spec: its changes count at once |
+| `tune: live ...: 2000 found more than once (left)` | that one figure can't be changed live (the hook-lift's torque); the rest can |
+| `tune: machines/... set to power 150%, speed 100% (live: the loaded spec changed)` | a change from the menu, made live |
+| `tune: machines/... read with power 150%, speed 100%` | a tuned type served to the game as it loaded |
+| `tune: pile of sand (id 0): 25.0 m3 asked, 25.0 m3 made at (x, z), ...` | a delivery; `seated in <machine>` on the line before says which way it was put |
+| `tune: logo 768x255 handed to the game's renderer` | the logo is shown; if it isn't, the menu says MY TUNING in text and the log says why |
+
+The menu's code is `src/my_tuning.cpp` (settings, scaling, live changes), `src/kit_spawner.cpp` (`TuneSheet`, the
+look) and `luau::Pile` in `src/luau_bridge.cpp` (the piles). The logo is `res/zlock_logo.rgba`, built into the DLL
+(`src/version.rc`, resource 201): to change it, make a new one from a picture with a white background, the same way.

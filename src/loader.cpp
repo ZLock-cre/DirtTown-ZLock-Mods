@@ -37,6 +37,7 @@
 #include "ml_api.h"
 #include "luau_bridge.h"
 #include "my_catalog.h"
+#include "my_tuning.h"
 
 namespace fs = std::filesystem;
 
@@ -467,6 +468,26 @@ static uintptr_t __fastcall HkRead(const GStr* path, void* out) {
         if (mycat::Redirect(rel)) Log("read %s (a catalog attachment's own spec)", rel.c_str());
         else if (g_seen.insert(rel).second) Log("read %s", rel.c_str());
         auto it = g_over.find(rel);
+        if (rel.rfind("machines/", 0) == 0 && rel.size() > 5 && rel.compare(rel.size() - 5, 5, ".toml") == 0) {
+            // my-loader tuning menu: a spec with its power and speed scaled (my_tuning.cpp)
+            std::string src, tuned;
+            bool have = false;
+            if (it != g_over.end()) {
+                if (FILE* f = _wfopen(fs::path(std::u8string(it->second.begin(), it->second.end())).c_str(), L"rb")) {
+                    char b[8192]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) src.append(b, n);
+                    fclose(f); have = true;
+                }
+            } else have = kit::ReadGameFile(rel, src);
+            if (have && mytune::Redirect(rel, src, tuned)) {
+                static thread_local std::string alt;
+                alt = tuned;
+                GStr s{};
+                s.p = alt.c_str(); s.n = alt.size(); s.cap = alt.size();
+                uintptr_t r = g_orig(&s, out);
+                if (r & 0xff) return r;
+                Log("tune: %s could not be read from %s: the unchanged file is used", rel.c_str(), alt.c_str());
+            }
+        }
         if (it != g_over.end()) {
             static thread_local std::string alt;
             alt = it->second;
@@ -566,6 +587,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     g_log = _wfopen((g_game / "mods" / "modloader.log").c_str(), L"w");
     Log("Dirt Town Mod Loader %.*s, game folder %s", (int)strcspn(MyVersion(), ";"), MyVersion(), U8(g_game).c_str());
     g_prevFilter = SetUnhandledExceptionFilter(CrashNote);
+    mytune::Init(g_game, Log);                           // my tuning menu: mods\my_tuning.ini
     mods::Prepare(g_game, LOADER_VERSION, Log);          // mod folders and zips (unpacked once), turned-off ones out
     mods::Report(UpdateSelf());
     ml::Init((uint8_t*)GetModuleHandleW(nullptr), Log);   // what code mods get (sdk/modloader.h)
@@ -573,7 +595,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     kit::LoadMods(g_game, g_over, Log);                   // also each mod.toml's events and [[setting]] list
     cfg::Init(g_game.c_str(), Log);                       // <game>\mod_configs\*.ini: the loader's and each mod's settings
     InstallSites();
-    if (!g_over.empty()) Install();
+    if (!g_over.empty() || true) Install();               // my-loader: always (the tuning menu scales the game's own specs)
     else Log("no overrides found, nothing hooked");
     kit::PatchGame(Log);
     if (HANDLE t = CreateThread(nullptr, 0, LoadPlugins, nullptr, 0, nullptr)) CloseHandle(t);

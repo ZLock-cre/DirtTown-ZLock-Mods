@@ -29,3 +29,6 @@ BEGIN
         VALUE "Translation", 0x409, 1200
     END
 END
+
+// my-loader: the ZLock logo for the tuning menu (width, height, then RGBA rows; made from the user's logo image)
+201 RCDATA "res\\zlock_logo.rgba"
